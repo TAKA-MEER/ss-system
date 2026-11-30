@@ -309,3 +309,54 @@ def test_frame_verdict_table():
     # ヘッダ名の大文字小文字は区別しない
     lowered = {k.lower(): v for k, v in headers().items()}
     assert frame_verdict(200, lowered, "b1", 800) == "use"
+
+
+def make_grace_link():
+    link = CameraLink(cmd_period_ms=100, state_timeout_ms=600, link_grace_ms=10000)
+    link.on_connected(0.0)
+    link.poll(0.0)
+    link.on_state(make_state(yaw_deg=30.0), 0.0)
+    link.on_command(CameraPoint(math.radians(30.0), 0.5), 0.0)
+    link.poll(0.0)
+    return link
+
+
+@pytest.mark.parametrize("case", ["stale", "closed", "reconnected"])
+def test_camera_pose_held_during_grace(case):
+    # 猶予の間は、途切れても「向きが分からない」にせず、最後に読めた向きを答え続ける（2026-11-30 現場）
+    link = make_grace_link()
+    if case in ("closed", "reconnected"):
+        link.on_closed(0.2)
+    if case == "reconnected":
+        link.on_connected(1.0)  # 繋ぎ直したが、まだ state が来ていない
+    state = link.camera_state(1.5)
+    assert state.pose_known is True
+    assert state.failed is False
+    assert state.restarted is False
+    assert state.yaw_rad == pytest.approx(math.radians(30.0))
+
+
+def test_camera_restart_detected_after_grace_reconnect():
+    link = make_grace_link()
+    link.on_closed(0.2)
+    link.on_connected(1.0)
+    link.on_state(make_state(boot_id="b2"), 1.1)
+    state = link.camera_state(1.1)
+    assert state.pose_known is False
+    assert state.restarted is True
+
+
+def test_camera_pose_lost_after_grace_expires():
+    link = make_grace_link()
+    link.on_closed(0.2)
+    state = link.camera_state(10.5)
+    assert state.failed is True
+    assert state.pose_known is False
+
+
+def test_camera_pose_not_held_without_command():
+    link = CameraLink(cmd_period_ms=100, state_timeout_ms=600, link_grace_ms=10000)
+    link.on_connected(0.0)
+    link.on_state(make_state(), 0.0)
+    link.on_closed(0.2)
+    assert link.camera_state(0.3).pose_known is False
