@@ -62,6 +62,8 @@ class CameraLink:
         self._connected = False
         self._last_state = None
         self._last_state_at = None
+        # 最後に受けた `state`（切れても消さない）。猶予の間はこれで向きを答える
+        self._held_state = None
         self._queue = []
 
         self._press = 0
@@ -97,6 +99,7 @@ class CameraLink:
         if not isinstance(msg, dict) or msg.get("t") != "state":
             return
         self._last_state = msg
+        self._held_state = msg
         self._last_state_at = float(now)
         self._good_at = float(now)
         if self._command is not None and self._boot_ref is None:
@@ -170,6 +173,8 @@ class CameraLink:
         now = float(now)
         self._evaluate(now)
         state = self._last_state
+        if self._holding(now):
+            state = self._held_state
         yaw_rad = None
         pitch_down_rad = 0.0
         yaw_speed = None
@@ -200,6 +205,16 @@ class CameraLink:
         self._failed = False
         self._pose_lost = False
 
+    def _holding(self, now):
+        """命令の途中で通信が途切れ、猶予の間なので最後の `state` で答え続けるか。"""
+        return (
+            self._command is not None
+            and not self._stopped()
+            and self._held_state is not None
+            and (not self._connected or self._is_stale(now) or self._last_state is None)
+            and self._in_grace(now)
+        )
+
     def _in_grace(self, now):
         return (
             self._grace_s > 0.0
@@ -229,9 +244,12 @@ class CameraLink:
 
     def _pose_known(self, now):
         state = self._last_state
-        if not self._connected or self._is_stale(now) or state is None:
-            return False
         if self._pose_lost or self._restarted():
+            return False
+        if self._holding(now):
+            # 途切れても猶予の間は、最後に読めた向きを使い続ける（繋ぎ直して再起動が分かれば上で落ちる）
+            state = self._held_state
+        elif not self._connected or self._is_stale(now) or state is None:
             return False
         return state.get("yaw_zeroed") is True and _is_number(state.get("yaw_deg"))
 
