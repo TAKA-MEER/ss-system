@@ -1001,12 +1001,21 @@ def test_progress_log():
         result = rig.get_result(goal_handle)
         rig.wait_until(lambda: any("終わり方" in m for m in logger.messages), 10.0, "終わり方の行が出ない")
         rig.wait_until(lambda: len(rig.cleanups) >= 1, 10.0, "cleanup_done が来ない")
+        time.sleep(1.0)
         text = "\n".join(logger.messages)
         for wanted in ("受け付け", "昇降の着き", "向け始め", "着いた", "撮る要求", "静止画の結果", "検出", "組み立てにかかった時間", "終わり方"):
             assert wanted in text, wanted
         assert "t=" in text
         # 金具や盤の位置（座標）の数字は出さない
         assert "2.6" not in text
+        progress = [m for m in logger.messages if "依頼の経過" in m]
+        _aimed = sum(1 for m in progress if "向け始め" in m)
+        _arrived = sum(1 for m in progress if "着いた" in m)
+        assert _aimed > 0
+        assert _arrived == _aimed
+        assert sum(1 for m in progress if "昇降の着き" in m) == 1
+        _finish_idx = next(i for i, m in enumerate(logger.messages) if "終わり方" in m)
+        assert not any("依頼の経過" in m for m in logger.messages[_finish_idx + 1:])
     finally:
         rig.close()
 

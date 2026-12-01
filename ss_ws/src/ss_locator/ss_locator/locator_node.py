@@ -148,6 +148,8 @@ class LocatorNode(Node):
         self._progress_last_yaw = None
         self._progress_last_pitch = None
         self._progress_aim_arrived = False
+        self._progress_lift_arrived = False
+        self._progress_aim_failed = False
         self._progress_frame_failures = 0
 
         self._last_tick = time.monotonic()
@@ -352,9 +354,8 @@ class LocatorNode(Node):
     # ------------------------------------------------------------------ 依頼の経過（WP-SCAN-02）
     def _progress(self, message):
         if self._progress_accepted_at is None:
-            elapsed = 0.0
-        else:
-            elapsed = time.monotonic() - self._progress_accepted_at
+            return
+        elapsed = time.monotonic() - self._progress_accepted_at
         self.get_logger().info("依頼の経過 t=%.1fs: %s" % (elapsed, message))
 
     # ------------------------------------------------------------------ アクション
@@ -382,6 +383,8 @@ class LocatorNode(Node):
             self._progress_last_yaw = None
             self._progress_last_pitch = None
             self._progress_aim_arrived = False
+            self._progress_lift_arrived = False
+            self._progress_aim_failed = False
             self._progress_frame_failures = 0
             self._progress(
                 "受け付け azimuth_span_deg=%.1f time_limit_s=%s"
@@ -447,19 +450,28 @@ class LocatorNode(Node):
         while self._events:
             event = self._events.pop(0)
             if self._progress_accepted_at is not None:
-                if isinstance(event, LiftState) and event.arrived:
-                    self._progress("昇降の着き")
-                elif isinstance(event, CameraState) and event.arrived:
-                    self._progress_aim_arrived = True
-                    self._progress(
-                        "着いた yaw_deg=%s pitch_deg=%s"
-                        % (
-                            None if event.yaw_rad is None else round(math.degrees(event.yaw_rad), 1),
-                            round(math.degrees(event.pitch_down_rad), 1),
-                        )
-                    )
-                elif isinstance(event, CameraState) and event.failed:
-                    self._progress("着かない NOT_ARRIVED")
+                if isinstance(event, LiftState):
+                    _prev_lift = self._progress_lift_arrived
+                    self._progress_lift_arrived = bool(event.arrived)
+                    if event.arrived and not _prev_lift:
+                        self._progress("昇降の着き")
+                elif isinstance(event, CameraState):
+                    if event.arrived:
+                        _prev_aim = self._progress_aim_arrived
+                        self._progress_aim_arrived = True
+                        if not _prev_aim:
+                            self._progress(
+                                "着いた yaw_deg=%s pitch_deg=%s"
+                                % (
+                                    None if event.yaw_rad is None else round(math.degrees(event.yaw_rad), 1),
+                                    round(math.degrees(event.pitch_down_rad), 1),
+                                )
+                            )
+                    if event.failed:
+                        _prev_failed = self._progress_aim_failed
+                        self._progress_aim_failed = True
+                        if not _prev_failed:
+                            self._progress("着かない NOT_ARRIVED")
             _t0 = time.monotonic()
             _commands = self._core.step(event, now)
             _step_s = time.monotonic() - _t0
@@ -471,6 +483,7 @@ class LocatorNode(Node):
                     if _command.reason == "no_image" and not self._progress_aim_arrived:
                         self._progress("着かない NOT_ARRIVED reason=no_image")
                     self._progress("終わり方 reason=%s" % _command.reason)
+                    self._progress_accepted_at = None
             # phase が変わったら、周期を待たずに出す
             if self._core.state != self._last_published_phase:
                 self._publish_status(now)
@@ -489,6 +502,7 @@ class LocatorNode(Node):
                 self._progress_last_yaw = command.yaw_rad
                 self._progress_last_pitch = command.pitch_down_rad
                 self._progress_aim_arrived = False
+                self._progress_aim_failed = False
                 self._progress(
                     "向け始め shot=%d retries=%d yaw_deg=%s pitch_command_deg=%.1f"
                     % (
