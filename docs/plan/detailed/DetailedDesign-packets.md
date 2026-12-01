@@ -32,6 +32,7 @@
 | `WP-SCAN-01` | 走査でピッチも段に振る | `WP-TEST-03` | 済み（2026-11-25 マージ） |
 | `WP-TEST-04` | `ss.sh start` に任意のパラメータの上書き（`--param`） | `WP-TEST-02` | 済み（2026-11-25 マージ） |
 | `WP-EST-05` | 金具 3〜4 個の組分けを位置だけで決める（輪の向きを使わない） | `WP-EST-04` | 済み（2026-11-26 マージ） |
+| `WP-EST-06` | 金具 4 個の大きな盤（幅 1.5 m・奥行き 2.5 m まで）を組む | `WP-EST-05` | 実装中 |
 
 先行試作は `../../lifting-lug-pose` の `9265d2d`。**試作のリポジトリは読むだけで、書き換えない。**
 
@@ -820,3 +821,35 @@ docker run --rm -v "$PWD":/ws ss-system:dev bash scripts/test.sh   # 0 で終わ
 | 試作との一致 | `test_assemble_matches_proto` は、組分けを比べるのをやめ、`lift`・`fuse` の結果（金具の位置・数）が試作と一致することを比べる形に直す |
 
 **変異チェック（実装管理担当が自分で回す）**: (1) ほかの金具が内側にある長方形を捨てない、(2) 重複の除外（0.08 m）をやめる、(3) 輪の線と中心の距離を組分けの条件に戻す、(4) 3 個を 4 個より先に取る、(5) 割り当て済みの金具を内側の判定から外す、のそれぞれで試験が落ちること。fk の記録で再生して 19 回とも 1 面になること、試作の合成データの評価（robot_v3_test）で合格が今の 76.5% を下回らないことも、実装管理担当が確かめる。
+
+## `WP-EST-06` 金具 4 個の大きな盤を組む
+
+**状態: 実装中。**fk-system からの指示（2026-12-02。fk `d253225` の Spec-open.md §1.2）。fk の現場再現版で、§4.2 の大きさを超える盤（奥行きが深い・幅が広い）が 4 個で組めず、手前の 2 個と奥行きの既定値で組まれて中心がずれた。ユーザー承認（2026-12-02）。spec は [Spec.md](../spec/Spec.md) §1.2「大きな盤」。**現場の名前・盤の名前・具体の寸法をコード・試験・コミットに書かない**（試験の寸法は丸めた値や作った値にする）。
+
+**読む節**: [-core.md](DetailedDesign-core.md) §4.2・**§4.3（決まりは §4.3 が正）**、`ss_locator/assemble.py`（`group`）、`ss_locator/panels.py`（`make_panel_tops`。変えないが、`group` の結果がどう使われるか）、`ss_locator/locate_core.py`（`assemble.assemble` を呼ぶところ）、`ss_locator/locator_node.py`（設定の宣言と受け渡し）、`config/locator.yaml`、`tests/test_assemble.py`・`tests/test_panels.py`。
+
+| やること | 中身 |
+| --- | --- |
+| 組分け | `group` に §4.3 の大きな 4 個の長方形を足す。大きさの上限は引数（`rect_width_max_m`・`rect_depth_max_m`。既定 1.5・2.5）。`assemble.assemble` も同じ引数を受けて `group` へ渡す。ファイル先頭の「変えたところ」に 1 行足す |
+| 設定 | `locator.yaml` と `locator_node.py` に `rect_width_max_m: 1.5`・`rect_depth_max_m: 2.5` を足し、`locate_core` が `assemble.assemble` へ渡す（`two_lug_spacing_max_m` などと同じ通し方） |
+| 速さ | 試作の記録の場面 7（金具 43 個）で `group` が 1 秒未満のまま |
+| 変えないもの | 口・`lift`・`fuse`・`fit`・`panels.py`・3 個と 2 個の組の大きさ（`SIDE_MIN`・`SIDE_MAX`・`two_lug_*`・`panel_depth_*`） |
+
+**受け入れ条件**:
+
+```bash
+docker run --rm -v "$PWD":/ws ss-system:dev bash scripts/test.sh   # 0 で終わる
+```
+
+| 試験 | 確かめること |
+| --- | --- |
+| `test_group_large_panel` | 幅 1.4・奥行き 2.4 の盤の四隅（`LUG_INSET` 内側）→ 4 個の組 1 つ。幅 1.5・奥行き 1.0 も 1 つ。上限を超える（幅 1.7・奥行き 1.0、幅 1.0・奥行き 2.8）は組まない |
+| `test_large_panel_end_to_end` | **合成のシーン**: 機体の前方に大きな盤（奥行き 2.4・幅 1.0 と、幅 1.4・奥行き 0.9 の 2 通り）の天面の四隅の金具を置き、`locator.yaml` と同じ内部パラメータのカメラで何枚か射影して（画素に ±0.5 px 程度の乱れ、乱数の種は固定）、検出の形（根元・輪の両端）で `lift` → `assemble` → `panels.make_panel_tops` に通す。盤 1 面・金具 4 個・`depth_measured` true・中心が真値から 0.05 m 以内・幅と奥行きが 0.05 m 以内 |
+| `test_group_tight_row_with_large` | 隙間なく並んだ幅 0.7 の盤 3 面（奥行き 0.86）と、その隣に隙間なく幅 1.4・奥行き 2.4 の盤 1 面。金具 16 個 → 正しい 4 組（またいだ長方形を作らない）。並びの向きを機体に対して 0°・30° の 2 通り |
+| `test_group_tight_row_no_merge` | 隙間なく並んだ幅 0.7 の盤 4 面で、金具をすべて拾えば 4 組（大きな長方形を作らない）。真ん中の盤の金具 4 個だけを見落としても、両隣の盤は正しい 2 組のまま（またいだ大きな長方形は、間の列が内側にあるので作らない） |
+| `test_group_back_to_back_not_large` | 背中合わせの 2 面（各奥行き 0.86）の金具 8 個 → §4.2 の 2 組のまま（外側の 4 個で大きな長方形を作らない） |
+| `test_group_large_order` | 小さな盤で組める金具を、大きな長方形に先に取らせない（大きな長方形の候補が 1 つあっても、§4.2 の大きさの組と 3 個の組が先） |
+| `test_rect_size_params` | `rect_depth_max_m` を 1.2 にすると奥行き 2.4 の盤は組まない（設定が効く）。`locate_core` が設定の値を `assemble` へ渡す（ノードの設定から組分けまでの通り道を縛る試験を 1 つ） |
+| 既存 | `test_fk_sim_shots_group_four`・`test_group_row_of_panels`・`test_group_side_range` など今の試験はそのまま通る |
+
+**変異チェック（実装管理担当が自分で回す）**: (1) 大きな長方形の内側の判定をやめる、(2) 大きな 4 個を §4.2 の 4 個より先に取る、(3) 大きさの上限を設定から読まず既定値に固定する（`locate_core` で渡さない）、(4) 幅と奥行きの上限を入れ替えても通らないこと（短い辺に 2.5 を許す）、(5) 大きな長方形の許容を 0.05 固定に戻すと合成のシーンの試験が落ちるか（落ちなければ許容の広げ方は要らないと記録する）。
