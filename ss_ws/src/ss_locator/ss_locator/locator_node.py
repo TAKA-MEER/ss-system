@@ -185,6 +185,8 @@ class LocatorNode(Node):
         self.declare_parameter("two_lug_depth_std_m", 0.046)
         self.declare_parameter("panel_depth_min_m", 0.70)
         self.declare_parameter("panel_depth_max_m", 1.02)
+        self.declare_parameter("rect_width_max_m", 1.5)
+        self.declare_parameter("rect_depth_max_m", 2.5)
         self.declare_parameter("back_to_back_gap_min_m", 0.05)
         self.declare_parameter("back_to_back_gap_max_m", 0.30)
         self.declare_parameter("merge_tol_m", 0.10)
@@ -253,6 +255,8 @@ class LocatorNode(Node):
         self.two_lug_depth_std_m = float(value("two_lug_depth_std_m"))
         self.panel_depth_min_m = float(value("panel_depth_min_m"))
         self.panel_depth_max_m = float(value("panel_depth_max_m"))
+        self.rect_width_max_m = float(value("rect_width_max_m"))
+        self.rect_depth_max_m = float(value("rect_depth_max_m"))
         self.back_to_back_gap_min_m = float(value("back_to_back_gap_min_m"))
         self.back_to_back_gap_max_m = float(value("back_to_back_gap_max_m"))
         self.merge_tol_m = float(value("merge_tol_m"))
@@ -313,6 +317,8 @@ class LocatorNode(Node):
             "two_lug_depth_std_m": self.two_lug_depth_std_m,
             "panel_depth_min_m": self.panel_depth_min_m,
             "panel_depth_max_m": self.panel_depth_max_m,
+            "rect_width_max_m": self.rect_width_max_m,
+            "rect_depth_max_m": self.rect_depth_max_m,
             "back_to_back_gap_min_m": self.back_to_back_gap_min_m,
             "back_to_back_gap_max_m": self.back_to_back_gap_max_m,
             "merge_tol_m": self.merge_tol_m,
