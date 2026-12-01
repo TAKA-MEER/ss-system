@@ -16,6 +16,16 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from camera_stub_server import CameraStubServer
 from lift_stub_server import LiftStubServer
 from ss_locator import geometry, locator_node
+from ss_locator.locate_core import (
+    CameraState,
+    FrameDone,
+    GoalRequest,
+    LiftState,
+    LocateCore,
+    RequestFrame,
+    SendResult,
+    Tick,
+)
 from ss_locator.locator_node import LocatorNode
 from ss_msgs.action import LocatePanels
 from ss_msgs.msg import CleanupDone, LocatorStatus
@@ -300,6 +310,53 @@ def test_node_two_lug_parameters():
         assert params["merge_tol_m"] == pytest.approx(0.10)
         assert params["back_to_back_angle_tol_deg"] == pytest.approx(10.0)
         assert params["back_to_back_overlap_ratio"] == pytest.approx(0.5)
+    finally:
+        rig.close()
+
+
+def test_node_rect_parameters_reach_group():
+    """ノードの設定 → `locate_core` → `assemble` → `group` まで実際に渡る。
+
+    `rect_depth_max_m` を 1.2 にすると、奥行き 2.4 の盤は組まれずに終わる。
+    """
+    rig = Rig(parameter_overrides=parameters(rect_depth_max_m=1.2))
+    try:
+        params = rig.node._core_parameters()
+        assert params["rect_width_max_m"] == pytest.approx(1.5)
+        assert params["rect_depth_max_m"] == pytest.approx(1.2)
+
+        core = LocateCore(params)
+        core.step(LiftState(1.9, False, "none", 10.0, 10.0), 0.0)
+        core.step(CameraState(0.0, 0.1), 0.0)
+        assert core.accept(GoalRequest(0.0, 2.0 * math.pi, 0.0, 120.0), 0.0) is None
+        core.step(Tick(), 0.0)
+        core.step(LiftState(params["scan_camera_height_m"], True, "none", 10.0, 10.0), 1.0)
+        assert core.stage == LocateCore.SCANNING
+
+        # 奥行き 2.4・幅 1.4 の盤の四隅（上限 1.2 では組まない）
+        obs = [
+            {"view": view, "p": np.array(point, float), "axis": 0.0,
+             "s_axis": 1.0, "s_pos": 0.01, "conf": 1.0, "dist": 2.0}
+            for view, point in enumerate(
+                [(2.6 - 1.1325, -0.6325), (2.6 - 1.1325, 0.6325),
+                 (2.6 + 1.1325, 0.6325), (2.6 + 1.1325, -0.6325)]
+            )
+        ]
+        results = []
+        now = 2.0
+        for shot in range(len(core._shots)):
+            core.step(CameraState(0.0, 0.1, arrived=True), now)
+            commands = core.step(Tick(), now + params["settle_s"])
+            assert any(isinstance(c, RequestFrame) for c in commands)
+            commands = core.step(
+                FrameDone(0.0, obs if shot == 0 else [], True),
+                now + params["settle_s"] + 0.1,
+            )
+            results.extend(c for c in commands if isinstance(c, SendResult))
+            now += 1.0
+        assert len(results) == 1
+        assert results[0].reason == "lugs_ungrouped"
+        assert results[0].panels == []
     finally:
         rig.close()
 

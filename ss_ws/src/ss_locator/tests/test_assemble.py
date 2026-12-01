@@ -155,7 +155,8 @@ def test_group_side_range():
     too_close = [_position_lug(0.0, 0.0), _position_lug(0.6, 0.0),
                  _position_lug(0.0, 0.135), _position_lug(0.6, 0.135)]
     assert A.group(too_close) == []
-    too_wide = _rectangle_lugs(width=1.2, depth=0.6)
+    # §4.3 の大きな長方形（上限まで）なら組む。幅 2.5 の間隔は上限を超える
+    too_wide = _rectangle_lugs(width=2.5, depth=0.6)
     assert A.group(too_wide) == []
 
 
@@ -181,6 +182,140 @@ def test_group_rejects_interior_lug():
     lugs = _rectangle_lugs()
     lugs.append(_position_lug(0.0, 0.0))
     assert [0, 1, 2, 3] not in A.group(lugs)
+
+
+def _panel_corner_lugs(cx, cy, width, depth, rot_deg=0.0):
+    """盤（幅 width・奥行き depth）の四隅の金具。金具は角から `LUG_INSET` 内側。"""
+    inset = A.LUG_INSET
+    hw, hd = width / 2 - inset, depth / 2 - inset
+    th = math.radians(rot_deg)
+    rot = np.array([[math.cos(th), -math.sin(th)], [math.sin(th), math.cos(th)]])
+    center = np.array([cx, cy], float)
+    lugs = []
+    for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+        p = center + rot @ np.array([sx * hw, sy * hd])
+        lugs.append(_position_lug(float(p[0]), float(p[1])))
+    return lugs
+
+
+def test_group_large_panel():
+    # 幅 1.4・奥行き 2.4 の盤の四隅 → 4 個の組 1 つ
+    assert A.group(_panel_corner_lugs(0.0, 0.0, 1.4, 2.4)) == [[0, 1, 2, 3]]
+    # 幅 1.5・奥行き 1.0 も 1 つ
+    assert A.group(_panel_corner_lugs(0.0, 0.0, 1.5, 1.0)) == [[0, 1, 2, 3]]
+    # 上限を超えるものは組まない（幅 1.7 は短い方の向きの上限も超える）
+    assert A.group(_panel_corner_lugs(0.0, 0.0, 1.7, 1.7)) == []
+    assert A.group(_panel_corner_lugs(0.0, 0.0, 1.0, 2.8)) == []
+
+
+def _synthetic_large_panel_obs(center, width, depth, top=2.35):
+    """機体の前方に大きな盤を置き、`locator.yaml` と同じ内部パラメータで射影した観測。"""
+    K = np.array([1482.80, 0.0, 638.13, 0.0, 1482.66, 367.04, 0.0, 0.0, 1.0]).reshape(3, 3)
+    dist = np.array([0.02116, -0.27909, 0.0, 0.0, 0.0])
+    cx, cy = center
+    inset = A.LUG_INSET
+    corners = [
+        (cx - depth / 2 + inset, cy - width / 2 + inset),
+        (cx - depth / 2 + inset, cy + width / 2 - inset),
+        (cx + depth / 2 - inset, cy + width / 2 - inset),
+        (cx + depth / 2 - inset, cy - width / 2 + inset),
+    ]
+    rng = np.random.default_rng(20261202)
+    obs = []
+    for view, yaw in enumerate((-0.18, 0.0, 0.18)):
+        cam = (K, dist, G.camera_T(3.10, yaw, math.radians(20.0), 0.0, 0.0, 0.0))
+        kp, conf = [], []
+        for x, y in corners:
+            # リング面の向きは盤の中心を通る向き（取付規則）
+            direction = np.array([cx - x, cy - y], float)
+            direction /= np.linalg.norm(direction)
+            ring = np.array([x, y, top + A.RING_DZ])
+            points3 = np.array([
+                [x, y, top],
+                ring,
+                ring + 0.05 * np.array([direction[0], direction[1], 0.0]),
+                ring - 0.05 * np.array([direction[0], direction[1], 0.0]),
+            ])
+            uv, ok = G.project(points3, K, dist, cam[2], w=1280, h=720)
+            if not np.all(ok):
+                continue
+            kp.append(uv + rng.uniform(-0.5, 0.5, uv.shape))
+            conf.append(0.9)
+        if kp:
+            obs.extend(A.lift(np.array(kp, float), np.array(conf, float), cam, view + 1, top))
+    return obs
+
+
+def test_large_panel_end_to_end():
+    # 奥行き 2.4・幅 1.0 と、幅 1.4・奥行き 0.9 の 2 通り
+    for center, width, depth in (((2.6, 0.0), 1.0, 2.4), ((2.4, 0.0), 1.4, 0.9)):
+        obs = _synthetic_large_panel_obs(center, width, depth)
+        raw, lugs = A.assemble(obs)
+        tops = P.make_panel_tops(raw, lugs, 2.35, 0.5, 0.8, 0.86, 0.046,
+                                 0.70, 1.02, 0.05, 0.30, 0.10, 10.0, 0.5)
+        assert len(tops) == 1
+        top = tops[0]
+        assert top["lugs"] == 4
+        assert top["depth_measured"] is True
+        assert (top["x_m"], top["y_m"]) == pytest.approx(center, abs=0.05)
+        assert top["width_m"] == pytest.approx(width, abs=0.05)
+        assert top["depth_m"] == pytest.approx(depth, abs=0.05)
+
+
+def test_group_tight_row_with_large():
+    # 隙間なく並んだ幅 0.7 の盤 3 面（奥行き 0.86）と、隣に幅 1.4・奥行き 2.4 の盤 1 面
+    for rot in (0.0, 30.0):
+        lugs = []
+        for panel in range(3):
+            lugs.extend(_panel_corner_lugs(panel * 0.7, 0.0, 0.7, 0.86))
+        lugs.extend(_panel_corner_lugs(3 * 0.7 + 0.35, 0.0, 1.4, 2.4))
+        # 並びの向きを機体に対して回す（全体を原点で回す）
+        th = math.radians(rot)
+        rotm = np.array([[math.cos(th), -math.sin(th)], [math.sin(th), math.cos(th)]])
+        for lug in lugs:
+            lug["p"] = rotm @ lug["p"]
+        groups = A.group(lugs)
+        assert {tuple(group) for group in groups} == {
+            (0, 1, 2, 3), (4, 5, 6, 7), (8, 9, 10, 11), (12, 13, 14, 15),
+        }
+
+
+def test_group_tight_row_no_merge():
+    lugs = []
+    for panel in range(4):
+        lugs.extend(_panel_corner_lugs(panel * 0.7, 0.0, 0.7, 0.86))
+    # 隙間なく並んだ幅 0.7 の盤 4 面 → 4 組（大きな長方形を作らない）
+    assert {tuple(group) for group in A.group(lugs)} == {
+        (0, 1, 2, 3), (4, 5, 6, 7), (8, 9, 10, 11), (12, 13, 14, 15),
+    }
+    # 真ん中の盤の金具 4 個だけを見落としても、両隣の盤は正しい 2 組のまま
+    # （残った 3 面について、間の列が内側にあるまたいだ長方形は作らない）
+    del lugs[4:8]
+    assert {tuple(group) for group in A.group(lugs)} == {
+        (0, 1, 2, 3), (4, 5, 6, 7), (8, 9, 10, 11),
+    }
+
+
+def test_group_back_to_back_not_large():
+    # 背中合わせの 2 面（各奥行き 0.86）。継ぎ目の列は 0.135 離れる
+    lugs = _panel_corner_lugs(0.0, 0.0, 0.7, 0.86)
+    lugs += _panel_corner_lugs(0.0, 0.86, 0.7, 0.86)
+    assert {tuple(group) for group in A.group(lugs)} == {(0, 1, 2, 3), (4, 5, 6, 7)}
+
+
+def test_group_large_order():
+    # 小さな盤（0.6）と大きな長方形が 1 個の金具を共有する。大きな方に先に取らせない
+    lugs = _rectangle_lugs(cx=-0.3, cy=-0.3, width=0.6, depth=0.6)  # 角の 1 つは原点
+    lugs += [_position_lug(1.4, 0.0), _position_lug(1.4, 1.0), _position_lug(0.0, 1.0)]
+    assert A.group(lugs) == [[0, 1, 2, 3]]
+
+
+def test_rect_size_params():
+    lugs = _panel_corner_lugs(0.0, 0.0, 1.4, 2.4)
+    assert A.group(lugs) == [[0, 1, 2, 3]]
+    # 奥行きの上限を 1.2 にすると奥行き 2.4 の盤は組まない（設定が効く）
+    assert A.group(lugs, rect_depth_max_m=1.2) == []
+    assert A.group(lugs, rect_width_max_m=1.0) == []
 
 
 def test_group_speed():

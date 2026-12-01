@@ -48,6 +48,8 @@ def make_params(**overrides):
         "two_lug_depth_std_m": 0.046,
         "panel_depth_min_m": 0.70,
         "panel_depth_max_m": 1.02,
+        "rect_width_max_m": 1.5,
+        "rect_depth_max_m": 2.5,
         "back_to_back_gap_min_m": 0.05,
         "back_to_back_gap_max_m": 0.30,
         "merge_tol_m": 0.10,
