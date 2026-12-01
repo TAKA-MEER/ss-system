@@ -208,7 +208,7 @@ def test_group_large_panel():
     assert A.group(_panel_corner_lugs(0.0, 0.0, 1.0, 2.8)) == []
 
 
-def _synthetic_large_panel_obs(center, width, depth, top=2.35):
+def _synthetic_large_panel_obs(center, width, depth, top=2.35, drop_index=None):
     """機体の前方に大きな盤を置き、`locator.yaml` と同じ内部パラメータで射影した観測。"""
     K = np.array([1482.80, 0.0, 638.13, 0.0, 1482.66, 367.04, 0.0, 0.0, 1.0]).reshape(3, 3)
     dist = np.array([0.02116, -0.27909, 0.0, 0.0, 0.0])
@@ -225,7 +225,9 @@ def _synthetic_large_panel_obs(center, width, depth, top=2.35):
     for view, yaw in enumerate((-0.18, 0.0, 0.18)):
         cam = (K, dist, G.camera_T(3.10, yaw, math.radians(20.0), 0.0, 0.0, 0.0))
         kp, conf = [], []
-        for x, y in corners:
+        for corner_index, (x, y) in enumerate(corners):
+            if corner_index == drop_index:
+                continue  # 写らない隅（奥の金具が隠れる場面）
             # リング面の向きは盤の中心を通る向き（取付規則）
             direction = np.array([cx - x, cy - y], float)
             direction /= np.linalg.norm(direction)
@@ -333,3 +335,138 @@ def test_group_speed():
     started = time.perf_counter()
     A.group(lugs)
     assert time.perf_counter() - started < 1.0
+
+
+def test_group_large_three():
+    # 幅 1.0・奥行き 2.4 と、幅 1.4・奥行き 0.9 の盤で、どの 1 個を抜いても 3 個の組 1 つ
+    for width, depth in ((1.0, 2.4), (1.4, 0.9)):
+        full = _panel_corner_lugs(0.0, 0.0, width, depth)
+        for drop in range(4):
+            lugs = [lug for index, lug in enumerate(full) if index != drop]
+            assert A.group(lugs) == [[0, 1, 2]], f"{width}x{depth} drop {drop}"
+    # 上限を超える 3 個は組まない
+    for width, depth in ((1.7, 1.7), (1.0, 2.8)):
+        full = _panel_corner_lugs(0.0, 0.0, width, depth)
+        lugs = [lug for index, lug in enumerate(full) if index != 0]
+        assert A.group(lugs) == []
+    # 直角でない 3 個（cos 0.2）は組まない
+    cosine = 0.2
+    skewed = [_position_lug(0.0, 0.0), _position_lug(1.265, 0.0),
+              _position_lug(2.265 * cosine, 2.265 * math.sqrt(1 - cosine ** 2))]
+    assert A.group(skewed) == []
+
+
+def test_large_three_end_to_end():
+    # 奥行き 2.4・幅 1.0 の盤で、奥の隅の 1 個を写さない（その金具を置かない）
+    center, width, depth = (2.6, 0.0), 1.0, 2.4
+    obs = _synthetic_large_panel_obs(center, width, depth, drop_index=2)
+    raw, lugs = A.assemble(obs)
+    assert len(lugs) == 3
+    tops = P.make_panel_tops(raw, lugs, 2.35, 0.5, 0.8, 0.86, 0.046,
+                             0.70, 1.02, 0.05, 0.30, 0.10, 10.0, 0.5)
+    assert len(tops) == 1
+    top = tops[0]
+    assert top["lugs"] == 3
+    assert top["depth_measured"] is True
+    assert (top["x_m"], top["y_m"]) == pytest.approx(center, abs=0.05)
+    assert top["width_m"] == pytest.approx(width, abs=0.05)
+    assert top["depth_m"] == pytest.approx(depth, abs=0.05)
+
+
+def test_large_three_hidden_by_obstacle():
+    # 奥の金具 1 個が写らない大きな盤（奥行き 2.0・幅 1.0）の隣に、
+    # 隙間なく幅 0.7・奥行き 0.86 の盤 2 面（金具はすべて写る）
+    for rot in (0.0, 30.0):
+        lugs = _panel_corner_lugs(0.5, 0.0, 1.0, 2.0)       # 大きな盤（x 0〜1.0）
+        lugs += _panel_corner_lugs(1.35, 0.0, 0.7, 0.86)    # 隣の盤（x 1.0〜1.7）
+        lugs += _panel_corner_lugs(2.05, 0.0, 0.7, 0.86)    # 隣の盤（x 1.7〜2.4）
+        del lugs[2]  # 大きな盤の奥の隅 1 個だけ写らない
+        th = math.radians(rot)
+        rotm = np.array([[math.cos(th), -math.sin(th)], [math.sin(th), math.cos(th)]])
+        for lug in lugs:
+            lug["p"] = rotm @ lug["p"]
+        assert {tuple(group) for group in A.group(lugs)} == {
+            (0, 1, 2), (3, 4, 5, 6), (7, 8, 9, 10),
+        }, f"rot {rot}"
+
+
+def test_group_tight_row_large_three():
+    # 隙間なく並んだ幅 0.7 の盤 4 面で、どの盤の金具 1 個を抜いても、
+    # 大きな 3 個の長方形を作らない（抜いた盤は §4.2 の 3 個の組になる）
+    full = []
+    for panel in range(4):
+        full.extend(_panel_corner_lugs(panel * 0.7, 0.0, 0.7, 0.86))
+    for drop in range(16):
+        lugs = [lug for index, lug in enumerate(full) if index != drop]
+        expected = {
+            tuple(sorted(index if index < drop else index - 1
+                         for index in range(panel * 4, panel * 4 + 4) if index != drop))
+            for panel in range(4)
+        }
+        assert {tuple(group) for group in A.group(lugs)} == expected, f"drop {drop}"
+
+
+def test_group_large_three_fourth_corner():
+    # 大きな 3 個の補った 4 つ目の隅の近く（0.09 m、盤の内側）に別の金具があるとき組まない
+    full = _panel_corner_lugs(0.0, 0.0, 1.0, 2.4)
+    lugs = [lug for index, lug in enumerate(full) if index != 3]
+    corner = full[3]["p"]
+    lugs.append(_position_lug(float(corner[0]), float(corner[1] - 0.09)))
+    assert A.group(lugs) == []
+
+
+def test_group_large_order_three():
+    # 大きな 4 個で組める金具を、大きな 3 個に先に取らせない
+    assert A.group(_panel_corner_lugs(0.0, 0.0, 1.4, 2.4)) == [[0, 1, 2, 3]]
+    # §4.2 の 4 個で組める金具を、大きな 3 個に先に取らせない
+    # （大きな盤の辺 AB と、小さな盤の辺 AB を共有する配置。C は大きな盤だけの隅）
+    lugs = [_position_lug(0.0, 0.0), _position_lug(0.865, 0.0), _position_lug(0.0, 2.265),
+            _position_lug(0.865, -0.565), _position_lug(0.0, -0.565)]
+    assert A.group(lugs) == [[0, 1, 3, 4]]
+    # 大きな 4 個と大きな 3 個が辺 AB を共有する（4 個は南、3 個は北）。
+    # 補った長方形の内側に相手の金具は入らないので、選ぶ順だけが結果を決める
+    lugs = [_position_lug(0.0, 0.0), _position_lug(0.865, 0.0), _position_lug(0.0, -2.265),
+            _position_lug(0.865, -2.265), _position_lug(0.0, 2.265)]
+    assert A.group(lugs) == [[0, 1, 2, 3]]
+    # §4.2 の 3 個と大きな 3 個が辺 AB を共有する（3 個は北、大きな 3 個は南）
+    lugs = [_position_lug(0.0, 0.0), _position_lug(0.865, 0.0), _position_lug(0.0, 0.6),
+            _position_lug(0.0, -2.265)]
+    assert A.group(lugs) == [[0, 1, 2]]
+
+
+def test_group_large_three_rejects_assigned_interior():
+    # 大きな 3 個の補った長方形の内側にある金具は、前の段で組に入っていても数える
+    # （内側の判定を組に入っていない金具だけで当てると大きな 3 個を作ってしまう）
+    lugs = [_position_lug(0.0, 0.0), _position_lug(0.865, 0.0), _position_lug(0.0, 2.265),
+            _position_lug(0.43, 1.13), _position_lug(1.03, 1.13), _position_lug(0.43, 1.73)]
+    assert A.group(lugs) == [[3, 4, 5]]
+
+
+def test_group_speed_many():
+    import time
+
+    # 隙間なく並んだ幅 0.7 の盤の列を 2 列（金具 120 個）で 1 秒未満。
+    # 組の並びは、盤を順に並べた真値の並び（前の段で組に入った金具を
+    # 除かずに作った結果と同じ）と一致する。
+    for rot in (0.0, 30.0):
+        lugs = []
+        for row in range(2):
+            for panel in range(15):
+                lugs.extend(_panel_corner_lugs(panel * 0.7, row * 0.86, 0.7, 0.86))
+        th = math.radians(rot)
+        rotm = np.array([[math.cos(th), -math.sin(th)], [math.sin(th), math.cos(th)]])
+        for lug in lugs:
+            lug["p"] = rotm @ lug["p"]
+        started = time.perf_counter()
+        groups = A.group(lugs)
+        assert time.perf_counter() - started < 1.0, f"rot {rot}"
+        assert {tuple(group) for group in groups} == {
+            tuple(range(panel * 4, panel * 4 + 4)) for panel in range(30)
+        }, f"rot {rot}"
+        assert len(groups) == 30, f"rot {rot}"
+        if rot == 0.0:
+            # 変更前の並びと同じ（2 面だけ浮動小数点の差で最後に来るのも含め）
+            panels = [tuple(range(panel * 4, panel * 4 + 4)) for panel in range(30)]
+            deferred = [panels[3], panels[18]]
+            expected_order = [p for p in panels if p not in deferred] + deferred
+            assert [tuple(group) for group in groups] == expected_order
