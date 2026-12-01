@@ -310,6 +310,13 @@ def test_group_large_order():
     assert A.group(lugs) == [[0, 1, 2, 3]]
 
 
+def test_group_large_rejects_interior_lug():
+    # 大きな長方形の内側に別の金具があるものは組まない（小さな組もできない配置）
+    lugs = _panel_corner_lugs(0.0, 0.0, 1.4, 2.4)
+    lugs.append(_position_lug(0.0, 0.0))
+    assert A.group(lugs) == []
+
+
 def test_rect_size_params():
     lugs = _panel_corner_lugs(0.0, 0.0, 1.4, 2.4)
     assert A.group(lugs) == [[0, 1, 2, 3]]
