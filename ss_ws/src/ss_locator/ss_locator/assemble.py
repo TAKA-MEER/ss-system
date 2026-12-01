@@ -7,6 +7,7 @@
 - `orient_rows`（並んだ盤で幅の向きを決め直す）は写さない。幅は spec の「機体側に最も向いている辺」で決める
 - `assemble` は `fuse` → `group` → `fit` まで（`orient_rows` を呼ばない）
 - `group` は 3〜4 個を金具の位置だけで組む（輪の向きは使わない）
+- `group` に大きな 4 個の長方形を足した（§4.3。上限は引数 `rect_width_max_m`・`rect_depth_max_m`。3 個・2 個は広げない）
 
 前提: カメラの内部・外部パラメータは既知、天板上面の高さは `top_height_m`、
 リング面は盤の中心を通る向きに付いている（実物の取付規則、2026-11-03）。背中合わせの盤は正面側の 2 個だけ。
@@ -164,13 +165,21 @@ def _between(lugs, idx, i, j):
     return False
 
 
-def group(lugs):
-    """Position-only rectangle groups with three or four corner lugs."""
+def group(lugs, rect_width_max_m=1.5, rect_depth_max_m=2.5):
+    """Position-only rectangle groups with three or four corner lugs.
+
+    §4.2 の大きさの 4 個・3 個に加え、§4.3 の大きな 4 個の長方形も組む。
+    選ぶ順は 4 個（§4.2）→ 3 個 → 大きな 4 個。
+    """
     from itertools import combinations
 
     side_min = 0.6 - 2 * LUG_INSET - 0.05
     side_max = 1.2 - 2 * LUG_INSET + 0.05
     diagonal_max = math.sqrt(2.0) * side_max
+    # §4.3: 短い方の向きの 2 辺・長い方の向きの 2 辺の上限（金具の間隔）
+    rect_short_max = rect_width_max_m - 2 * LUG_INSET + 0.05
+    rect_long_max = rect_depth_max_m - 2 * LUG_INSET + 0.05
+    large_diagonal_max = math.hypot(rect_short_max, rect_long_max)
     points = np.asarray([lug["p"] for lug in lugs], dtype=float)
     n_lugs = len(points)
     if n_lugs < 3:
@@ -229,6 +238,52 @@ def group(lugs):
             if key not in seen:
                 seen.add(key)
                 candidates.append(((0, center_error + diagonal_error), key))
+
+    # §4.3: 大きな 4 個の長方形。4 個（§4.2）・3 個より後で選ぶ（tier 2）。
+    # 3 個は広げない（4 つ目の隅を補うので見落としと区別しにくい）。
+    if rect_long_max > side_max and rect_short_max >= side_min:
+        dist = np.linalg.norm(points[:, None, :] - points[None, :, :], axis=2)
+        large_neighbors = [
+            [j for j in range(n_lugs) if j != i and
+             dist[i, j] <= large_diagonal_max + 1e-9]
+            for i in range(n_lugs)
+        ]
+        # 大きな長方形の対角は、辺の長さの範囲の最大より長い
+        large_diag_min = math.hypot(side_max, side_min)
+        for i in range(n_lugs):
+            near = [j for j in large_neighbors[i] if j > i]
+            for rest in combinations(near, 3):
+                members = (i,) + rest
+                pair_d = [float(dist[a, b]) for a, b in combinations(members, 2)]
+                if min(pair_d) < side_min - 1e-9 or max(pair_d) <= large_diag_min:
+                    continue
+                P = ordered_quad(points[list(members)])
+                d02, d13 = P[2] - P[0], P[3] - P[1]
+                center_error = float(np.linalg.norm((P[0] + P[2] - P[1] - P[3]) / 2))
+                diagonal_error = abs(float(np.linalg.norm(d02)) - float(np.linalg.norm(d13)))
+                diag_len = (float(np.linalg.norm(d02)) + float(np.linalg.norm(d13))) / 2.0
+                # 遠い隅ほど位置がばらつくので、対角に比例して許容を広げる
+                shape_tol = max(0.05, 0.03 * diag_len)
+                if center_error > shape_tol or diagonal_error > shape_tol:
+                    continue
+                sides = [float(np.linalg.norm(P[(k + 1) % 4] - P[k])) for k in range(4)]
+                # 向かい合う 2 辺ずつ（周に沿った辺の順）
+                pair_a = (sides[0], sides[2])
+                pair_b = (sides[1], sides[3])
+                short_pair, long_pair = (
+                    (pair_a, pair_b) if sum(pair_a) <= sum(pair_b) else (pair_b, pair_a)
+                )
+                if (max(long_pair) <= side_max or
+                        max(short_pair) > rect_short_max or
+                        max(long_pair) > rect_long_max or
+                        not all(side_min <= side <= rect_long_max for side in sides)):
+                    continue
+                if not no_interior(P, members):
+                    continue
+                key = tuple(sorted(members))
+                if key not in seen:
+                    seen.add(key)
+                    candidates.append(((2, center_error + diagonal_error), key))
 
     # Three-corner rectangles: each member can be the right-angle corner.
     for members in combinations(range(n_lugs), 3):
@@ -317,8 +372,8 @@ def fit(lugs, m):
             "front_known": True, "x_known": True, "lugs": m}
 
 
-def assemble(obs):
+def assemble(obs, rect_width_max_m=1.5, rect_depth_max_m=2.5):
     """観測（lift の出力を複数枚ぶん）→ 盤のリスト、金具のリスト（`orient_rows` は通さない）。"""
     lugs = fuse(obs)
-    panels = [fit(lugs, m) for m in group(lugs)]
+    panels = [fit(lugs, m) for m in group(lugs, rect_width_max_m, rect_depth_max_m)]
     return panels, lugs
