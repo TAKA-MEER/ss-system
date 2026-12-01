@@ -141,6 +141,13 @@ class LocatorNode(Node):
         self._active_handle = None
         self._last_reject_reason = ""
         self._accepted_stamp = None
+        self._progress_accepted_at = None
+        self._progress_shot = 0
+        self._progress_retries = 0
+        self._progress_last_yaw = None
+        self._progress_last_pitch = None
+        self._progress_aim_arrived = False
+        self._progress_frame_failures = 0
 
         self._last_tick = time.monotonic()
         self._last_published_phase = None
@@ -336,9 +343,18 @@ class LocatorNode(Node):
             "cleanup_margin_s": self.cleanup_margin_s,
             "cleanup_limit_max_s": self.cleanup_limit_max_s,
             "camera_height_offset_m": self.camera_height_offset_m,
+            "camera_pitch_offset_deg": self.camera_pitch_offset_deg,
             "hfov_rad": scan_plan.hfov_from_fx(float(self._camera_K[0, 0])),
             "vfov_rad": scan_plan.vfov_from_fy(float(self._camera_K[1, 1])),
         }
+
+    # ------------------------------------------------------------------ 依頼の経過（WP-SCAN-02）
+    def _progress(self, message):
+        if self._progress_accepted_at is None:
+            elapsed = 0.0
+        else:
+            elapsed = time.monotonic() - self._progress_accepted_at
+        self.get_logger().info("依頼の経過 t=%.1fs: %s" % (elapsed, message))
 
     # ------------------------------------------------------------------ アクション
     def _on_goal(self, goal_request):
@@ -359,6 +375,17 @@ class LocatorNode(Node):
                 self._last_reject_reason = reason
                 return GoalResponse.REJECT
             self._accepted_stamp = self.get_clock().now().to_msg()
+            self._progress_accepted_at = now
+            self._progress_shot = 0
+            self._progress_retries = 0
+            self._progress_last_yaw = None
+            self._progress_last_pitch = None
+            self._progress_aim_arrived = False
+            self._progress_frame_failures = 0
+            self._progress(
+                "受け付け azimuth_span_deg=%.1f time_limit_s=%s"
+                % (math.degrees(goal.azimuth_span_rad), goal.time_limit_s)
+            )
         return GoalResponse.ACCEPT
 
     def _on_accepted(self, goal_handle):
@@ -418,8 +445,31 @@ class LocatorNode(Node):
     def _drain(self, now):
         while self._events:
             event = self._events.pop(0)
-            for command in self._core.step(event, now):
+            if self._progress_accepted_at is not None:
+                if isinstance(event, LiftState) and event.arrived:
+                    self._progress("昇降の着き")
+                elif isinstance(event, CameraState) and event.arrived:
+                    self._progress_aim_arrived = True
+                    self._progress(
+                        "着いた yaw_deg=%s pitch_deg=%s"
+                        % (
+                            None if event.yaw_rad is None else round(math.degrees(event.yaw_rad), 1),
+                            round(math.degrees(event.pitch_down_rad), 1),
+                        )
+                    )
+                elif isinstance(event, CameraState) and event.failed:
+                    self._progress("着かない NOT_ARRIVED")
+            _t0 = time.monotonic()
+            _commands = self._core.step(event, now)
+            _step_s = time.monotonic() - _t0
+            for command in _commands:
                 self._execute_command(command)
+            for _command in _commands:
+                if isinstance(_command, SendResult):
+                    self._progress("組み立てにかかった時間=%.3fs" % _step_s)
+                    if _command.reason == "no_image" and not self._progress_aim_arrived:
+                        self._progress("着かない NOT_ARRIVED reason=no_image")
+                    self._progress("終わり方 reason=%s" % _command.reason)
             # phase が変わったら、周期を待たずに出す
             if self._core.state != self._last_published_phase:
                 self._publish_status(now)
@@ -429,11 +479,30 @@ class LocatorNode(Node):
         if isinstance(command, (LiftGoto, LiftRelease)):
             self._lift.apply(command)
         elif isinstance(command, CameraPoint):
+            if self._progress_accepted_at is not None and self._core.state == LocateCore.RUNNING:
+                if command.yaw_rad == self._progress_last_yaw and command.pitch_down_rad == self._progress_last_pitch:
+                    self._progress_retries += 1
+                else:
+                    self._progress_shot += 1
+                    self._progress_retries = 0
+                self._progress_last_yaw = command.yaw_rad
+                self._progress_last_pitch = command.pitch_down_rad
+                self._progress_aim_arrived = False
+                self._progress(
+                    "向け始め shot=%d retries=%d yaw_deg=%s pitch_command_deg=%.1f"
+                    % (
+                        self._progress_shot,
+                        self._progress_retries,
+                        None if command.yaw_rad is None else round(math.degrees(command.yaw_rad), 1),
+                        math.degrees(command.pitch_down_rad),
+                    )
+                )
             self._camera.point(command.yaw_rad, command.pitch_down_rad)
             self._events.append(self._camera.state())
         elif isinstance(command, CameraRelease):
             self._camera.release()
         elif isinstance(command, RequestFrame):
+            self._progress("撮る要求")
             self._handle_frame()
         elif isinstance(command, SendFeedback):
             self._send_feedback(command.phase)
@@ -463,9 +532,12 @@ class LocatorNode(Node):
             # 向きが読めない。`locate_core` は `pose_known: false` を `camera_pose_unknown` にする
             return [dataclasses.replace(self._camera.state(), pose_known=False)]
         if verdict != "use" or captured is None:
+            self._progress_frame_failures += 1
+            self._progress("静止画の結果 失敗 撮り直し %d 回目" % self._progress_frame_failures)
             yaw = float(self._camera.yaw_rad) if self.use_fakes else 0.0
             return [FrameDone(yaw, [], False)]
 
+        _detect_t0 = time.monotonic()
         if self.use_fakes:
             view = captured["view"]
             keypoints, confidences = self._detector.detect(view)
@@ -485,6 +557,10 @@ class LocatorNode(Node):
             self.top_height_default_m,
         )
         self._record_shot(captured, keypoints, confidences, lugs)
+        self._progress(
+            "静止画の結果 成功 検出 %d 件 かかった時間=%.3fs"
+            % (len(keypoints), time.monotonic() - _detect_t0)
+        )
         return [FrameDone(float(captured["yaw_rad"]), lugs, True)]
 
     def _record_shot(self, captured, keypoints, confidences, lugs):

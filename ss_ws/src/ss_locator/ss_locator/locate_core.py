@@ -183,6 +183,9 @@ class LocateCore:
     def _pitch_down_rad(self):
         return math.radians(float(self._get("scan_pitch_down_deg", 20.0)))
 
+    def _pitch_offset_rad(self):
+        return math.radians(float(self._get("camera_pitch_offset_deg", 0.0)))
+
     def _vfov_rad(self):
         return float(self._get("vfov_rad", 0.0))
 
@@ -365,7 +368,8 @@ class LocateCore:
         self._settle_deadline = None  # 着いた（`arrived`）のを受けてから数える
         self._frame_requested_at = None
         self._awaiting_frame = False
-        return [CameraPoint(yaw, pitch)]
+        # 段は実際の見下ろしで持つ。送る指令は取り付けのずれを引く（WP-SCAN-02）
+        return [CameraPoint(yaw, pitch - self._pitch_offset_rad())]
 
     def _seen_yaws(self):
         """全段を撮り終えたヨーだけ（見た方向の範囲に数えるもの）。"""
