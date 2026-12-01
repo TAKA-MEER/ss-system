@@ -462,7 +462,11 @@ class LocateCore:
         return min(limit, float(self._get("cleanup_limit_max_s", 200.0)))
 
     def _finish(self, reason, now, restore=True):
-        raw_panels, lugs = assemble.assemble(self._obs)
+        raw_panels, lugs = assemble.assemble(
+            self._obs,
+            float(self._get("rect_width_max_m", 1.5)),
+            float(self._get("rect_depth_max_m", 2.5)),
+        )
         top_height = float(self._get("top_height_default_m", 2.35))
         tops = panels.make_panel_tops(
             raw_panels, lugs, top_height,
