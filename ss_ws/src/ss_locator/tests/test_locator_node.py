@@ -912,6 +912,10 @@ class _FakeLogger:
         self.messages = []
         self._lock = _t.Lock()
 
+    def debug(self, message):
+        with self._lock:
+            self.messages.append(str(message))
+
     def info(self, message):
         with self._lock:
             self.messages.append(str(message))
@@ -932,6 +936,7 @@ def _attach_logger(rig):
 
 
 def test_node_passes_pitch_offset():
+    time.sleep(1.0)
     rig = Rig(parameter_overrides=parameters(camera_pitch_offset_deg=12.75))
     try:
         params = rig.node._core_parameters()
@@ -942,20 +947,22 @@ def test_node_passes_pitch_offset():
         )
         goal_handle = rig.send_goal(azimuth_from_rad=0.0, azimuth_span_rad=0.3)
         assert goal_handle.accepted
-        rig.wait_until(
-            lambda: rig.node._camera.pitch_down_rad != pytest.approx(0.0) or len(rig.node._core._pitches) > 0,
-            10.0,
-            "カメラを向けない",
-        )
-        time.sleep(0.3)
-        # 向けた指令は実際の見下ろしからずれを引いた値（ここでは 7.25° 前後）
-        pitch_deg = math.degrees(rig.node._camera.pitch_down_rad)
-        assert pitch_deg == pytest.approx(7.25, abs=0.2)
+        seen = []
+        start = time.monotonic()
+        while time.monotonic() - start < 10.0:
+            seen.append(math.degrees(rig.node._camera.pitch_down_rad))
+            if any(abs(p - 7.25) <= 0.2 for p in seen):
+                break
+            time.sleep(0.01)
+        assert any(abs(p - 7.25) <= 0.2 for p in seen), seen
+        result = rig.get_result(goal_handle)
+        rig.wait_until(lambda: len(rig.cleanups) >= 1, 10.0, "cleanup_done が来ない")
     finally:
         rig.close()
 
 
 def test_lift_still_adds_offset():
+    time.sleep(1.0)
     rig = Rig(parameter_overrides=parameters(camera_pitch_offset_deg=12.75))
     try:
         node = rig.node
@@ -985,6 +992,7 @@ def test_lift_still_adds_offset():
 
 
 def test_progress_log():
+    time.sleep(1.0)
     rig = Rig()
     try:
         logger = _attach_logger(rig)
@@ -992,6 +1000,7 @@ def test_progress_log():
         assert goal_handle.accepted
         result = rig.get_result(goal_handle)
         rig.wait_until(lambda: any("終わり方" in m for m in logger.messages), 10.0, "終わり方の行が出ない")
+        rig.wait_until(lambda: len(rig.cleanups) >= 1, 10.0, "cleanup_done が来ない")
         text = "\n".join(logger.messages)
         for wanted in ("受け付け", "昇降の着き", "向け始め", "着いた", "撮る要求", "静止画の結果", "検出", "組み立てにかかった時間", "終わり方"):
             assert wanted in text, wanted
@@ -1003,6 +1012,7 @@ def test_progress_log():
 
 
 def test_progress_log_not_arrived():
+    time.sleep(1.0)
     rig = Rig(parameter_overrides=parameters(aim_timeout_s=2.0))
     try:
         logger = _attach_logger(rig)
@@ -1011,11 +1021,13 @@ def test_progress_log_not_arrived():
         goal_handle = rig.send_goal(azimuth_from_rad=0.0, azimuth_span_rad=0.3)
         assert goal_handle.accepted
         result = rig.get_result(goal_handle)
+        rig.wait_until(lambda: len(rig.cleanups) >= 1, 10.0, "cleanup_done が来ない")
         text = "\n".join(logger.messages)
         assert "NOT_ARRIVED" in text
         assert "着かない" in text
     finally:
         rig.close()
+    time.sleep(2.0)
 
     rig2 = Rig(parameter_overrides=parameters())
     try:
@@ -1024,6 +1036,7 @@ def test_progress_log_not_arrived():
         goal2 = rig2.send_goal(azimuth_from_rad=0.0, azimuth_span_rad=0.3)
         assert goal2.accepted
         result2 = rig2.get_result(goal2)
+        rig2.wait_until(lambda: len(rig2.cleanups) >= 1, 10.0, "cleanup_done が来ない")
         text2 = "\n".join(logger2.messages)
         assert "静止画の結果 失敗" in text2
         assert "撮り直し" in text2

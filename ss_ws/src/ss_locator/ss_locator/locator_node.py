@@ -35,6 +35,7 @@ from .hve_lift import HveLift
 from .locate_core import (
     CameraPoint,
     CameraRelease,
+    CameraState,
     Cancel,
     FrameDone,
     GoalRequest,
