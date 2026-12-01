@@ -8,6 +8,7 @@
 - `assemble` は `fuse` → `group` → `fit` まで（`orient_rows` を呼ばない）
 - `group` は 3〜4 個を金具の位置だけで組む（輪の向きは使わない）
 - `group` に大きな 4 個の長方形を足した（§4.3。上限は引数 `rect_width_max_m`・`rect_depth_max_m`。3 個・2 個は広げない）
+- `group` に大きな 3 個の長方形を足した（§4.3 #6。選ぶ順は大きな 4 個の後）。大きな長方形の候補は前の段で組に入った金具を含めず、内側の判定はすべての金具で当てる（§4.3 #7）
 
 前提: カメラの内部・外部パラメータは既知、天板上面の高さは `top_height_m`、
 リング面は盤の中心を通る向きに付いている（実物の取付規則、2026-11-03）。背中合わせの盤は正面側の 2 個だけ。
@@ -168,14 +169,16 @@ def _between(lugs, idx, i, j):
 def group(lugs, rect_width_max_m=1.5, rect_depth_max_m=2.5):
     """Position-only rectangle groups with three or four corner lugs.
 
-    §4.2 の大きさの 4 個・3 個に加え、§4.3 の大きな 4 個の長方形も組む。
-    選ぶ順は 4 個（§4.2）→ 3 個 → 大きな 4 個。
+    §4.2 の大きさの 4 個・3 個に加え、§4.3 の大きな 4 個・大きな 3 個の長方形も組む。
+    選ぶ順は 4 個（§4.2）→ 3 個 → 大きな 4 個 → 大きな 3 個。
+    §4.3 #7: 大きな長方形の候補は前の段で組に入った金具を含めない
+    （前の段の組と重なる候補は選ばれないので結果は同じ）。内側の判定は
+    すべての金具で当てる。
     """
     from itertools import combinations
 
     side_min = 0.6 - 2 * LUG_INSET - 0.05
     side_max = 1.2 - 2 * LUG_INSET + 0.05
-    diagonal_max = math.sqrt(2.0) * side_max
     # §4.3: 短い方の向きの 2 辺・長い方の向きの 2 辺の上限（金具の間隔）
     rect_short_max = rect_width_max_m - 2 * LUG_INSET + 0.05
     rect_long_max = rect_depth_max_m - 2 * LUG_INSET + 0.05
@@ -184,17 +187,12 @@ def group(lugs, rect_width_max_m=1.5, rect_depth_max_m=2.5):
     n_lugs = len(points)
     if n_lugs < 3:
         return []
+    dist = np.linalg.norm(points[:, None, :] - points[None, :, :], axis=2)
 
-    # A rectangle's longest pair is a diagonal. Spatial adjacency avoids testing
-    # all 4-combinations when a scan contains many unrelated lugs.
-    neighbors = []
-    for i, p in enumerate(points):
-        neighbors.append([j for j in range(n_lugs) if j != i and
-                          np.linalg.norm(points[j] - p) <= diagonal_max + 1e-9])
-
-    candidates = []
-    seen = set()
-    all_indices = range(n_lugs)
+    def ordered_quad(P):
+        center = P.mean(axis=0)
+        order = np.argsort(np.arctan2(P[:, 1] - center[1], P[:, 0] - center[0]))
+        return P[order]
 
     def no_interior(P, members):
         origin = P[0]
@@ -203,7 +201,7 @@ def group(lugs, rect_width_max_m=1.5, rect_depth_max_m=2.5):
         if l1 < 1e-12 or l2 < 1e-12:
             return False
         member_points = points[list(members)]
-        for k in all_indices:
+        for k in range(n_lugs):
             if k in members or np.min(np.linalg.norm(member_points - points[k], axis=1)) < 0.08:
                 continue
             q = points[k] - origin
@@ -212,106 +210,136 @@ def group(lugs, rect_width_max_m=1.5, rect_depth_max_m=2.5):
                 return False
         return True
 
-    def ordered_quad(P):
-        center = P.mean(axis=0)
-        order = np.argsort(np.arctan2(P[:, 1] - center[1], P[:, 0] - center[0]))
-        return P[order]
-
-    # Four-corner rectangles: only local 4-cliques are considered.
-    for i in range(n_lugs):
-        near = [j for j in neighbors[i] if j > i]
-        for rest in combinations(near, 3):
-            members = (i,) + rest
-            if any(not np.any(np.isin(neighbors[a], [b])) for a, b in combinations(members, 2)):
-                continue
-            P = ordered_quad(points[list(members)])
-            d02, d13 = P[2] - P[0], P[3] - P[1]
-            center_error = float(np.linalg.norm((P[0] + P[2] - P[1] - P[3]) / 2))
-            diagonal_error = abs(float(np.linalg.norm(d02)) - float(np.linalg.norm(d13)))
-            sides = [float(np.linalg.norm(P[(k + 1) % 4] - P[k])) for k in range(4)]
+    def quad_score(members, large):
+        P = ordered_quad(points[list(members)])
+        d02, d13 = P[2] - P[0], P[3] - P[1]
+        center_error = float(np.linalg.norm((P[0] + P[2] - P[1] - P[3]) / 2))
+        diagonal_error = abs(float(np.linalg.norm(d02)) - float(np.linalg.norm(d13)))
+        sides = [float(np.linalg.norm(P[(k + 1) % 4] - P[k])) for k in range(4)]
+        if not large:
             if (center_error > 0.05 or diagonal_error > 0.05 or
                     not all(side_min <= side <= side_max for side in sides)):
-                continue
-            if not no_interior(P, members):
-                continue
-            key = tuple(sorted(members))
-            if key not in seen:
-                seen.add(key)
-                candidates.append(((0, center_error + diagonal_error), key))
+                return None
+        else:
+            diag_len = (float(np.linalg.norm(d02)) + float(np.linalg.norm(d13))) / 2.0
+            # 遠い隅ほど位置がばらつくので、対角に比例して許容を広げる
+            shape_tol = max(0.05, 0.03 * diag_len)
+            if center_error > shape_tol or diagonal_error > shape_tol:
+                return None
+            pair_a = (sides[0], sides[2])
+            pair_b = (sides[1], sides[3])
+            short_pair, long_pair = (
+                (pair_a, pair_b) if sum(pair_a) <= sum(pair_b) else (pair_b, pair_a)
+            )
+            if (max(long_pair) <= side_max or
+                    max(short_pair) > rect_short_max or
+                    max(long_pair) > rect_long_max or
+                    not all(side_min <= side <= rect_long_max for side in sides)):
+                return None
+        if not no_interior(P, members):
+            return None
+        return center_error + diagonal_error
 
-    # §4.3: 大きな 4 個の長方形。4 個（§4.2）・3 個より後で選ぶ（tier 2）。
-    # 3 個は広げない（4 つ目の隅を補うので見落としと区別しにくい）。
-    if rect_long_max > side_max and rect_short_max >= side_min:
-        dist = np.linalg.norm(points[:, None, :] - points[None, :, :], axis=2)
-        large_neighbors = [
-            [j for j in range(n_lugs) if j != i and
-             dist[i, j] <= large_diagonal_max + 1e-9]
-            for i in range(n_lugs)
-        ]
-        # 大きな長方形の対角は、辺の長さの範囲の最大より長い
-        large_diag_min = math.hypot(side_max, side_min)
-        for i in range(n_lugs):
-            near = [j for j in large_neighbors[i] if j > i]
-            for rest in combinations(near, 3):
-                members = (i,) + rest
-                pair_d = [float(dist[a, b]) for a, b in combinations(members, 2)]
-                if min(pair_d) < side_min - 1e-9 or max(pair_d) <= large_diag_min:
-                    continue
-                P = ordered_quad(points[list(members)])
-                d02, d13 = P[2] - P[0], P[3] - P[1]
-                center_error = float(np.linalg.norm((P[0] + P[2] - P[1] - P[3]) / 2))
-                diagonal_error = abs(float(np.linalg.norm(d02)) - float(np.linalg.norm(d13)))
-                diag_len = (float(np.linalg.norm(d02)) + float(np.linalg.norm(d13))) / 2.0
-                # 遠い隅ほど位置がばらつくので、対角に比例して許容を広げる
-                shape_tol = max(0.05, 0.03 * diag_len)
-                if center_error > shape_tol or diagonal_error > shape_tol:
-                    continue
-                sides = [float(np.linalg.norm(P[(k + 1) % 4] - P[k])) for k in range(4)]
-                # 向かい合う 2 辺ずつ（周に沿った辺の順）
-                pair_a = (sides[0], sides[2])
-                pair_b = (sides[1], sides[3])
-                short_pair, long_pair = (
-                    (pair_a, pair_b) if sum(pair_a) <= sum(pair_b) else (pair_b, pair_a)
-                )
-                if (max(long_pair) <= side_max or
-                        max(short_pair) > rect_short_max or
-                        max(long_pair) > rect_long_max or
-                        not all(side_min <= side <= rect_long_max for side in sides)):
-                    continue
-                if not no_interior(P, members):
-                    continue
-                key = tuple(sorted(members))
-                if key not in seen:
-                    seen.add(key)
-                    candidates.append(((2, center_error + diagonal_error), key))
+    def side_neighbors(pool, lo, hi):
+        pool_set = set(pool)
+        out = {}
+        for i in pool:
+            out[i] = [j for j in pool if j != i and lo - 1e-9 <= dist[i, j] <= hi + 1e-9]
+        return out
 
-    # Three-corner rectangles: each member can be the right-angle corner.
-    for members in combinations(range(n_lugs), 3):
-        if any(np.linalg.norm(points[a] - points[b]) > diagonal_max + 1e-9
-               for a, b in combinations(members, 2)):
-            continue
-        for corner in members:
-            others = [k for k in members if k != corner]
-            u, v = points[others[0]] - points[corner], points[others[1]] - points[corner]
-            lu, lv = float(np.linalg.norm(u)), float(np.linalg.norm(v))
-            if not (side_min <= lu <= side_max and side_min <= lv <= side_max):
-                continue
-            cosine = abs(float(u @ v)) / (lu * lv)
-            if cosine > 0.08:
-                continue
-            P = np.array([points[corner], points[others[0]],
-                          points[others[0]] + v, points[others[1]]])
-            if no_interior(P, members):
-                candidates.append(((1, cosine), tuple(sorted(members))))
+    def find_four(pool, hi, search_radius, large):
+        # 4 個の長方形: 角とその辺の隣 2 個から 4 つ目の隅を予測し、近い金具を探す。
+        # 真の 4 つ目の隅とのずれは中点の差の 2 倍なので、許容の 2 倍まで探せば
+        # 通過する長方形を取りこぼさない。
+        neighbors = side_neighbors(pool, side_min, hi)
+        cell = max(float(search_radius), 0.05)
+        grid = {}
+        for i in pool:
+            key = (math.floor(points[i, 0] / cell), math.floor(points[i, 1] / cell))
+            grid.setdefault(key, []).append(i)
+        candidates = []
+        seen = set()
+        for i in pool:
+            near = neighbors[i]
+            for j, k in combinations(near, 2):
+                pred = points[j] + points[k] - points[i]
+                ix0 = math.floor((pred[0] - search_radius) / cell)
+                ix1 = math.floor((pred[0] + search_radius) / cell)
+                iy0 = math.floor((pred[1] - search_radius) / cell)
+                iy1 = math.floor((pred[1] + search_radius) / cell)
+                for cx in range(ix0, ix1 + 1):
+                    for cy in range(iy0, iy1 + 1):
+                        for l in grid.get((cx, cy), []):
+                            if l in (i, j, k):
+                                continue
+                            if float(np.linalg.norm(points[l] - pred)) > search_radius + 1e-9:
+                                continue
+                            members = tuple(sorted((i, j, k, l)))
+                            if members in seen:
+                                continue
+                            seen.add(members)
+                            score = quad_score(members, large)
+                            if score is not None:
+                                candidates.append((score, members))
+        return candidates
 
-    # Stable ordering resolves equal geometric scores independently of ring axes.
-    candidates.sort(key=lambda item: (item[0], item[1]))
+    def find_three(pool, hi, large):
+        # 3 個の長方形: 直角の角とその辺の隣 2 個だけから作る
+        # （直角の角の 2 辺は辺の長さの範囲に入るので取りこぼさない）。
+        neighbors = side_neighbors(pool, side_min, hi)
+        candidates = []
+        seen = set()
+        for corner in pool:
+            near = neighbors[corner]
+            for a, b in combinations(near, 2):
+                members = tuple(sorted((corner, a, b)))
+                if members in seen:
+                    continue
+                u, v = points[a] - points[corner], points[b] - points[corner]
+                lu, lv = float(np.linalg.norm(u)), float(np.linalg.norm(v))
+                long_side = max(lu, lv)
+                short_side = min(lu, lv)
+                if large:
+                    if (long_side <= side_max or short_side > rect_short_max or
+                            long_side > rect_long_max):
+                        continue
+                cosine = abs(float(u @ v)) / (lu * lv)
+                if cosine > 0.08:
+                    continue
+                seen.add(members)
+                P = np.array([points[corner], points[a],
+                              points[a] + v, points[b]])
+                if no_interior(P, members):
+                    candidates.append((cosine, members))
+        return candidates
+
     groups = []
     assigned = set()
-    for _score, members in candidates:
-        if assigned.isdisjoint(members):
-            groups.append(list(members))
-            assigned.update(members)
+
+    def take(candidates):
+        candidates.sort(key=lambda item: item[0])
+        for score, members in candidates:
+            if assigned.isdisjoint(members):
+                groups.append(list(members))
+                assigned.update(members)
+
+    def remaining():
+        return [i for i in range(n_lugs) if i not in assigned]
+
+    # 段ごとに候補を作り、取った金具は次の段の候補に含めない（§4.3 #7）。
+    take(find_four(list(range(n_lugs)), side_max, 0.10 + 1e-9, False))
+    pool = remaining()
+    if len(pool) >= 3:
+        take(find_three(pool, side_max, False))
+    # §4.3: 大きな 4 個・大きな 3 個は 4 個（§4.2）・3 個より後で選ぶ。
+    if rect_long_max > side_max and rect_short_max >= side_min:
+        pool = remaining()
+        if len(pool) >= 4:
+            search_radius = 2.0 * max(0.05, 0.03 * large_diagonal_max) + 1e-9
+            take(find_four(pool, rect_long_max, search_radius, True))
+        pool = remaining()
+        if len(pool) >= 3:
+            take(find_three(pool, rect_long_max, True))
     return groups
 
 
