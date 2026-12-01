@@ -423,6 +423,15 @@ def test_group_large_order_three():
     lugs = [_position_lug(0.0, 0.0), _position_lug(0.865, 0.0), _position_lug(0.0, 2.265),
             _position_lug(0.865, -0.565), _position_lug(0.0, -0.565)]
     assert A.group(lugs) == [[0, 1, 3, 4]]
+    # 大きな 4 個と大きな 3 個が辺 AB を共有する（4 個は南、3 個は北）。
+    # 補った長方形の内側に相手の金具は入らないので、選ぶ順だけが結果を決める
+    lugs = [_position_lug(0.0, 0.0), _position_lug(0.865, 0.0), _position_lug(0.0, -2.265),
+            _position_lug(0.865, -2.265), _position_lug(0.0, 2.265)]
+    assert A.group(lugs) == [[0, 1, 2, 3]]
+    # §4.2 の 3 個と大きな 3 個が辺 AB を共有する（3 個は北、大きな 3 個は南）
+    lugs = [_position_lug(0.0, 0.0), _position_lug(0.865, 0.0), _position_lug(0.0, 0.6),
+            _position_lug(0.0, -2.265)]
+    assert A.group(lugs) == [[0, 1, 2]]
 
 
 def test_group_large_three_rejects_assigned_interior():
