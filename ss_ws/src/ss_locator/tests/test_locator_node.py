@@ -361,6 +361,65 @@ def test_node_rect_parameters_reach_group():
         rig.close()
 
 
+def _run_locate_core(params, obs):
+    """`LocateCore` を走査の終わりまで進め、`SendResult` の一覧を返す。"""
+    core = LocateCore(params)
+    core.step(LiftState(1.9, False, "none", 10.0, 10.0), 0.0)
+    core.step(CameraState(0.0, 0.1), 0.0)
+    assert core.accept(GoalRequest(0.0, 2.0 * math.pi, 0.0, 120.0), 0.0) is None
+    core.step(Tick(), 0.0)
+    core.step(LiftState(params["scan_camera_height_m"], True, "none", 10.0, 10.0), 1.0)
+    assert core.stage == LocateCore.SCANNING
+    results = []
+    now = 2.0
+    for shot in range(len(core._shots)):
+        core.step(CameraState(0.0, 0.1, arrived=True), now)
+        commands = core.step(Tick(), now + params["settle_s"])
+        assert any(isinstance(c, RequestFrame) for c in commands)
+        commands = core.step(
+            FrameDone(0.0, obs if shot == 0 else [], True),
+            now + params["settle_s"] + 0.1,
+        )
+        results.extend(c for c in commands if isinstance(c, SendResult))
+        now += 1.0
+    return results
+
+
+def test_node_rect_parameters_group_large_panel():
+    """既定の設定（幅 1.5・奥行き 2.5）では奥行き 2.4・幅 1.4 の盤が組まれて返る。
+
+    `locate_core` が `assemble` へ渡す 2 つの引数の順を取り違えると組まれない
+    （幅と奥行きの上限の入れ替えをこの試験で縛る）。
+    """
+    rig = Rig()
+    try:
+        params = rig.node._core_parameters()
+        assert params["rect_width_max_m"] == pytest.approx(1.5)
+        assert params["rect_depth_max_m"] == pytest.approx(2.5)
+
+        obs = [
+            {"view": view, "p": np.array(point, float), "axis": 0.0,
+             "s_axis": 1.0, "s_pos": 0.01, "conf": 1.0, "dist": 2.0}
+            for view, point in enumerate(
+                [(2.6 - 1.1325, -0.6325), (2.6 - 1.1325, 0.6325),
+                 (2.6 + 1.1325, 0.6325), (2.6 + 1.1325, -0.6325)]
+            )
+        ]
+        results = _run_locate_core(params, obs)
+        assert len(results) == 1
+        result = results[0]
+        assert result.reason == "completed"
+        assert len(result.panels) == 1
+        panel = result.panels[0]
+        assert panel["lugs"] == 4
+        assert panel["depth_measured"] is True
+        assert (panel["x_m"], panel["y_m"]) == pytest.approx((2.6, 0.0), abs=0.05)
+        assert panel["width_m"] == pytest.approx(1.4, abs=0.05)
+        assert panel["depth_m"] == pytest.approx(2.4, abs=0.05)
+    finally:
+        rig.close()
+
+
 def test_node_passes_vfov():
     rig = Rig()
     try:
