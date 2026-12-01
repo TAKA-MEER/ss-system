@@ -1072,3 +1072,78 @@ def test_seen_range_needs_all_tiers():
     # 深い段を撮っていないヨーの画角は見たことにならない
     assert result.seen_from == []
     assert result.seen_span == []
+
+
+# ---------------------------------------------------------------- 走査の段は実際の見下ろしで（WP-SCAN-02）
+def test_scan_pitch_uses_offset():
+    rig = Rig(params=_tier_params(camera_pitch_offset_deg=12.75))
+    rig.prime()
+    assert rig.accept(goal(azimuth_span_rad=math.radians(90.0))) is None
+    rig.start_scan()
+    for _ in range(len(rig.core._shots)):
+        rig.advance(rig.params["settle_s"])
+    rig.finish_cleanup(0.0)
+    result_index = rig.commands.index(rig.results()[0])
+    points = [
+        (c.yaw_rad, c.pitch_down_rad)
+        for c in rig.commands[:result_index]
+        if isinstance(c, CameraPoint)
+    ]
+    degrees = sorted({round(math.degrees(pitch), 1) for _, pitch in points})
+    assert degrees == pytest.approx([7.25, 25.4, 43.6], abs=0.1)
+
+    rig2 = Rig(params=_tier_params(camera_pitch_offset_deg=0.0))
+    rig2.prime()
+    assert rig2.accept(goal(azimuth_span_rad=math.radians(90.0))) is None
+    rig2.start_scan()
+    for _ in range(len(rig2.core._shots)):
+        rig2.advance(rig2.params["settle_s"])
+    rig2.finish_cleanup(0.0)
+    result_index2 = rig2.commands.index(rig2.results()[0])
+    points2 = [
+        (c.yaw_rad, c.pitch_down_rad)
+        for c in rig2.commands[:result_index2]
+        if isinstance(c, CameraPoint)
+    ]
+    degrees2 = sorted({round(math.degrees(pitch), 1) for _, pitch in points2})
+    assert degrees2 == pytest.approx([20.0, 38.2, 56.4], abs=0.1)
+
+
+def test_cleanup_return_keeps_command_pitch():
+    # 後片付けで戻すピッチは送った目標角のまま（WP-SCAN-02 で変えない）
+    import math as _math
+    drive = Drive(
+        settle_s=0.0,
+        vfov_rad=scan_plan.vfov_from_fy(1482.66),
+        scan_view_down_max_deg=70.0,
+        camera_pitch_offset_deg=12.75,
+    )
+    origin_pitch = 0.1
+    drive.step(Cancel(), 5.0)
+    points = [c for c in drive.commands if isinstance(c, CameraPoint)]
+    cleanup_points = points[-1:]
+    assert cleanup_points and cleanup_points[-1].pitch_down_rad == pytest.approx(origin_pitch)
+
+
+def test_far_row_visible():
+    import numpy as np
+    from ss_locator import geometry as G
+    offset_deg = 12.75
+    rig = Rig(params=_tier_params(camera_pitch_offset_deg=offset_deg))
+    rig.prime()
+    assert rig.accept(goal(azimuth_span_rad=math.radians(90.0))) is None
+    rig.start_scan()
+    result_index = rig.commands.index(rig.results()[0]) if rig.results() else len(rig.commands)
+    first_point = next(c for c in rig.commands if isinstance(c, CameraPoint))
+    command_pitch = first_point.pitch_down_rad
+    assert math.degrees(command_pitch) == pytest.approx(7.25, abs=0.1)
+    K = np.array([[1482.80, 0.0, 638.13], [0.0, 1482.66, 367.04], [0.0, 0.0, 1.0]])
+    dist = np.array([0.02116, -0.27909, 0.0, 0.0, 0.0])
+    T = G.camera_T(
+        3.10, 0.0, command_pitch, 0.0, 0.0, 0.0,
+        pitch_offset_rad=math.radians(offset_deg),
+    )
+    uv, ok = G.project(np.array([[5.0, 0.0, 2.35]]), K, dist, T, 1280, 720)
+    assert ok[0]
+    assert 0.0 <= uv[0][0] < 1280.0
+    assert 0.0 <= uv[0][1] < 720.0

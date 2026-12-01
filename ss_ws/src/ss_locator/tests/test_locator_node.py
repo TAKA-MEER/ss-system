@@ -904,3 +904,129 @@ def test_node_real_path_snapshot_pose_unknown(monkeypatch):
         rig.close()
         camera_server.stop()
         lift_server.stop()
+
+
+class _FakeLogger:
+    def __init__(self):
+        import threading as _t
+        self.messages = []
+        self._lock = _t.Lock()
+
+    def info(self, message):
+        with self._lock:
+            self.messages.append(str(message))
+
+    def warning(self, message):
+        with self._lock:
+            self.messages.append(str(message))
+
+    def error(self, message):
+        with self._lock:
+            self.messages.append(str(message))
+
+
+def _attach_logger(rig):
+    logger = _FakeLogger()
+    rig.node.get_logger = lambda: logger
+    return logger
+
+
+def test_node_passes_pitch_offset():
+    rig = Rig(parameter_overrides=parameters(camera_pitch_offset_deg=12.75))
+    try:
+        params = rig.node._core_parameters()
+        assert params["camera_pitch_offset_deg"] == pytest.approx(12.75)
+        # ノードの設定が core に効く（既定の K は fy=1082 なので断は 20°・51.6°）
+        vfov = __import__("ss_locator.scan_plan", fromlist=["vfov_from_fy"]).vfov_from_fy(
+            float(rig.node._camera_K[1, 1])
+        )
+        goal_handle = rig.send_goal(azimuth_from_rad=0.0, azimuth_span_rad=0.3)
+        assert goal_handle.accepted
+        rig.wait_until(
+            lambda: rig.node._camera.pitch_down_rad != pytest.approx(0.0) or len(rig.node._core._pitches) > 0,
+            10.0,
+            "カメラを向けない",
+        )
+        time.sleep(0.3)
+        # 向けた指令は実際の見下ろしからずれを引いた値（ここでは 7.25° 前後）
+        pitch_deg = math.degrees(rig.node._camera.pitch_down_rad)
+        assert pitch_deg == pytest.approx(7.25, abs=0.2)
+    finally:
+        rig.close()
+
+
+def test_lift_still_adds_offset():
+    rig = Rig(parameter_overrides=parameters(camera_pitch_offset_deg=12.75))
+    try:
+        node = rig.node
+        command_pitch = math.radians(7.25)
+        captured = {"yaw_rad": 0.0, "pitch_down_rad": command_pitch}
+        # 偽の分岐を外し、本物の床へ戻す式を直接呼ぶ
+        node.use_fakes = False
+        node._last_height_m = 0.2
+        K, dist, T = node._camera_parameters(captured)
+        expected = geometry.camera_T(
+            0.2 + node.camera_height_offset_m,
+            0.0, command_pitch,
+            node.camera_mount_x_m, node.camera_mount_y_m, node.camera_forward_offset_m,
+            optical_offset_m=node.camera_optical_offset_m,
+            pitch_offset_rad=math.radians(12.75),
+        )
+        assert np.allclose(T, expected)
+        direct = geometry.camera_T(
+            0.2 + node.camera_height_offset_m,
+            0.0, math.radians(20.0),
+            node.camera_mount_x_m, node.camera_mount_y_m, node.camera_forward_offset_m,
+            optical_offset_m=node.camera_optical_offset_m,
+        )
+        assert np.allclose(T, direct)
+    finally:
+        rig.close()
+
+
+def test_progress_log():
+    rig = Rig()
+    try:
+        logger = _attach_logger(rig)
+        goal_handle = rig.send_goal(azimuth_from_rad=0.0, azimuth_span_rad=0.3)
+        assert goal_handle.accepted
+        result = rig.get_result(goal_handle)
+        rig.wait_until(lambda: any("終わり方" in m for m in logger.messages), 10.0, "終わり方の行が出ない")
+        text = "\n".join(logger.messages)
+        for wanted in ("受け付け", "昇降の着き", "向け始め", "着いた", "撮る要求", "静止画の結果", "検出", "組み立てにかかった時間", "終わり方"):
+            assert wanted in text, wanted
+        assert "t=" in text
+        # 金具や盤の位置（座標）の数字は出さない
+        assert "2.6" not in text
+    finally:
+        rig.close()
+
+
+def test_progress_log_not_arrived():
+    rig = Rig(parameter_overrides=parameters(aim_timeout_s=2.0))
+    try:
+        logger = _attach_logger(rig)
+        # 偽のカメラを向けられないようにする
+        rig.node._camera.fail_aim = True
+        goal_handle = rig.send_goal(azimuth_from_rad=0.0, azimuth_span_rad=0.3)
+        assert goal_handle.accepted
+        result = rig.get_result(goal_handle)
+        text = "\n".join(logger.messages)
+        assert "NOT_ARRIVED" in text
+        assert "着かない" in text
+    finally:
+        rig.close()
+
+    rig2 = Rig(parameter_overrides=parameters())
+    try:
+        logger2 = _attach_logger(rig2)
+        rig2.node._camera.fail = True
+        goal2 = rig2.send_goal(azimuth_from_rad=0.0, azimuth_span_rad=0.3)
+        assert goal2.accepted
+        result2 = rig2.get_result(goal2)
+        text2 = "\n".join(logger2.messages)
+        assert "静止画の結果 失敗" in text2
+        assert "撮り直し" in text2
+        assert "reason=no_image" in text2 or "終わり方 reason=no_image" in text2
+    finally:
+        rig2.close()
