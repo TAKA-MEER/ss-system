@@ -196,6 +196,16 @@
 | `PanelTop.depth_measured` | `ss_msgs` の型（最後のフィールド） | 奥行きを測ったか（[-core.md](DetailedDesign-core.md) §4.1） |
 | `INTERFACE_VERSION` | `locator_node.py`・`locate_view.py` | `"3"` |
 
+## 9b. 口の版 4 で足す名前（`WP-LOC-05`。[-locate.md](DetailedDesign-locate.md) §2.5）
+
+| 名前 | 種類 | 中身 |
+| --- | --- | --- |
+| `ss_msgs/msg/LugPoint.msg` | `ss_msgs` の型 | 拾った吊り金具 1 個 |
+| `LocatePanels` の結果の `lugs` | `ss_msgs` の型（結果の最後のフィールド） | `LugPoint[]` |
+| `SendResult.lugs` | `locate_core.py`（最後のフィールド。既定は空のタプル） | 返す金具の dict（`x_m`・`y_m`・`ring_height_m`・`height_measured`・`pos_std_m`・`confidence`・`views`）の並び |
+| `panels.make_lug_points` | 関数 | `fuse` の金具・範囲・天面の高さ → 上の dict の並び（範囲の中だけ・`confidence` の高い順） |
+| `INTERFACE_VERSION` | `locator_node.py`・`locate_view.py` | `"4"` |
+
 ## 10. hve-system のカメラモジュールとつなぐ（[-hve.md](DetailedDesign-hve.md) §7。2026-11-17 実装済み）
 
 相手側の名前（`aim`・`state` のフィールド・応答ヘッダ・止めた理由）は hve の文書が正（§1）。

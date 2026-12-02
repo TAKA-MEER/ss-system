@@ -56,6 +56,7 @@
 | `seen_from_rad` | float32[] | 実際に撮って推定にかけた方向の範囲の開始（§1） |
 | `seen_span_rad` | float32[] | 同じく幅 |
 | `cleanup_limit_s` | float32 | **版 2。後片付けの上限 [s]。**`cleanup_done` は、この結果から遅くともこの秒数のうちに出る（§3）。戻すものが無い終わり方（`human_override` など）では 0 |
+| `lugs` | `LugPoint[]` | **版 4（2026-12-02。fk-system の依頼）。**拾った吊り金具（§2.5）。**最後のフィールド。**盤に組めなかった金具も含む。途中で終わっても、それまでに拾った分を返す。拾わなければ空 |
 
 途中経過（feedback）は `string phase`（`RAISING`／`SCANNING`／`ESTIMATING`）だけ。表示用で、依頼する側が判断に使わなくてよい。
 
@@ -96,6 +97,19 @@
 
 後片付けでは、昇降機と一緒に**カメラのヨー・ピッチも依頼を受ける前の向きに戻す**（`human_override` では戻さない。[Spec.md](../spec/Spec.md) §1.1。2026-11-05 ユーザー決定）。口の形は変えない。
 
+### 2.5 `LugPoint.msg`（拾った吊り金具 1 個。版 4）
+
+材料は `assemble.fuse` の出力（何枚かの撮影で拾った同じ金具を 1 つにまとめたもの。根元どうしが 6 cm 以内で別の画像のもの）。**盤の一覧と同じ範囲**（中心の方位角が依頼の範囲に入り、原点からの水平距離が `max_distance_m` 以下。`panels.count_lugs_in_range` と同じ決まり）のものだけを、`confidence` の高い順に並べる。
+
+| フィールド | 型 | 意味 |
+| --- | --- | --- |
+| `x_m`・`y_m` | float64 | 金具の軸が天面と交わる点（§1 の座標）。天面が `top_height_default_m` にあるとみなして画像から求めた |
+| `ring_height_m` | float32 | リングの中心の高さ。**今は常に `top_height_default_m` ＋ `RING_DZ`**（0.0365 m） |
+| `height_measured` | bool | 高さを測ったか。**今は常に false** |
+| `pos_std_m` | float32 | 位置の標準偏差の見積もり [m]（画素の誤差から。撮影の枚数が多いほど小さい。`fuse` の `s_pos`） |
+| `confidence` | float32 | 検出の確信度（まとめた観測のうち最大。0〜1） |
+| `views` | int32 | 拾った撮影の枚数（`fuse` の `n_views`） |
+
 ## 3. 後片付けの完了 `CleanupDone.msg`
 
 | フィールド | 型 | 意味 |
@@ -116,7 +130,7 @@
 | フィールド | 型 | 意味 |
 | --- | --- | --- |
 | `header` | std_msgs/Header | 出した時刻 |
-| `interface_version` | string | この口の版。**`"3"`**（2026-11-18。`PanelTop.depth_measured` を足した。版 2 は 2026-11-16 で、理由 2 つと `cleanup_limit_s` を足した）。依頼する側は自分が知っている版と照合する |
+| `interface_version` | string | この口の版。**`"4"`**（2026-12-02。結果に `lugs` を足した。版 3 は 2026-11-18 で `PanelTop.depth_measured` を足した。版 2 は 2026-11-16 で、理由 2 つと `cleanup_limit_s` を足した）。依頼する側は自分が知っている版と照合する |
 | `phase` | string | `IDLE`（受けられる）／ `RUNNING`（依頼を実行中）／ `CLEANING`（結果を返し、後片付け中） |
 | `goal_id` | unique_identifier_msgs/UUID | 実行中・後片付け中の依頼。`IDLE` のときは全 0 |
 | `last_reject_reason` | string | 最後に拒否した依頼の理由（`busy`／`bad_range`／`bad_distance`／`bad_time_limit`）。無ければ空 |

@@ -35,6 +35,7 @@
 | `WP-EST-06` | 金具 4 個の大きな盤（幅 1.5 m・奥行き 2.5 m まで）を組む | `WP-EST-05` | 済み（2026-12-02 マージ） |
 | `WP-EST-07` | 金具 3 個の大きな盤を組む・大きな長方形の探し方を速くする | `WP-EST-06` | 済み（2026-12-02 マージ） |
 | `WP-SCAN-02` | 走査の段を実際の見下ろしで決める・依頼の途中の経過をログに出す | `WP-SCAN-01` | 済み（2026-12-02 マージ） |
+| `WP-LOC-05` | 口の版 4（拾った吊り金具の一覧 `lugs`） | `WP-SCAN-02` | できる |
 
 先行試作は `../../lifting-lug-pose` の `9265d2d`。**試作のリポジトリは読むだけで、書き換えない。**
 
@@ -587,6 +588,34 @@ docker run --rm -v "$PWD":/ws ss-system:dev bash scripts/test.sh          # 0 �
 **受け入れ条件**: `docker run --rm -v "$PWD":/ws ss-system:dev bash scripts/test.sh` が 0 で終わる。
 
 **変異チェック（実装管理担当が自分で回す）**: (1) 外す処理を呼ばない、(2) 格子の頭打ちを外す、(3) 道具が `--reject-m` を渡さない（既定と違う値で縛る）、のそれぞれで試験が落ちること。
+
+## `WP-LOC-05` 口の版 4
+
+**状態: 2026-12-02 案。fk-system の 3 回目の依頼（fk のユーザー決定。fk `7dc1b23`）。ユーザー承認。**fk の自律測定は、この金具の一覧だけを使う（盤の位置は fk が金具と LiDAR の地図から求める）。**マージしたらコミットを fk-system に知らせる。**
+
+**読む節**: [-locate.md](DetailedDesign-locate.md) §2.2（`lugs`）・§2.5・§4 の `interface_version`、[-names.md](DetailedDesign-names.md) §9b、[-tester.md](DetailedDesign-tester.md) §4〜§6 の「版 4」。
+
+| やること | 中身 |
+| --- | --- |
+| 型 | `ss_msgs/msg/LugPoint.msg` を作り（§2.5 の順）、`CMakeLists.txt` に足す。`LocatePanels.action` の結果の**最後**に `ss_msgs/LugPoint[] lugs` |
+| `panels.py` | `make_lug_points(lugs, azimuth_from_rad, azimuth_span_rad, max_distance_m, top_height_m)`。範囲の決まりは `count_lugs_in_range` と**同じ関数を通す**（範囲の判定を 2 つに書かない。`count_lugs_in_range` は `len(...)` にしてよい）。`ring_height_m = top_height_m + assemble.RING_DZ`・`height_measured = False`・`pos_std_m = s_pos`・`confidence = conf`・`views = n_views`。`confidence` の高い順 |
+| `locate_core.py` | `SendResult` の最後に `lugs: tuple = ()`。`_finish` で `make_lug_points` を呼び（`assemble` の金具・依頼の範囲・`_max_distance`・`top_height_default_m`）、`SendResult` に入れる。**どの終わり方でも入れる**（盤と同じ材料から） |
+| `locator_node.py` | `INTERFACE_VERSION = "4"`。`_make_result` で `SendResult.lugs` を `LugPoint` に詰める。**dict に要る鍵が無ければ例外**（黙って 0 にしない） |
+| `locate_view.py`・`locate_cli.py` | `INTERFACE_VERSION = "4"`。表の下の「拾った吊り金具: N 個」・図の点・記録の `lugs`（[-tester.md](DetailedDesign-tester.md)）。記録の値は丸めない |
+
+| 試験 | 確かめること |
+| --- | --- |
+| `test_make_lug_points_range` | 範囲の外（方位・距離）の金具は入らず、中のものは入る。`count_lugs_in_range` の数と一致する |
+| `test_make_lug_points_fields` | 各欄が `fuse` の値から決まる（`ring_height_m` が高さ＋0.0365・`height_measured` false・`views` が撮影の枚数）。`confidence` の高い順 |
+| `test_core_result_has_lugs` | 偽の hve で、**盤に組めない金具（離れた 1 個）を含む場面**を回すと、`SendResult.lugs` にその金具が入り、盤の金具も入る。何枚かで拾った金具は 1 つ（`views` ≥ 2）。位置が置いた金具と数 cm 以内 |
+| `test_core_lugs_on_timeout` | 時間切れ・取り消しでも、それまでに拾った金具が入る |
+| `test_node_result_lugs` | ノードの結果の `lugs` が、`locate_core` の `SendResult.lugs` と欄ごとに一致する（**本番の `_make_result` の経路**） |
+| `test_node_result_missing_lug_key` | 鍵の欠けた金具の dict を `_make_result` に渡すと例外 |
+| `test_node_interface_version` | `"4"`（今の `"3"` の試験を直す） |
+| `test_format_result_lug_count`・`test_cli_json_has_lugs`・`test_cli_version_mismatch` | 表の 1 行（盤 0 面でも）・記録の `lugs`・版の照合を `"4"` に |
+| 既存 | 版 `"3"` を前提にした試験は `"4"` に直す（**直したものを報告に列挙する**）。盤の一覧の試験は変えずに通ること |
+
+**変異チェック（実装管理担当が自分で回す）**: (1) `_finish` で `lugs` を空にする（**本番の経路**）、(2) `make_lug_points` で範囲の判定を外す、(3) `_make_result` で `lugs` を詰めない、(4) ノードの版を `"3"` のままにする、(5) `views` に 1 を入れる、のそれぞれで試験が落ちること。
 
 ## `WP-LOC-04` 口の版 3
 

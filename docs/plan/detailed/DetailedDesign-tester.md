@@ -81,7 +81,7 @@
 
 盤が 0 面のときは、表の代わりに理由の説明を 1 行出す（[-locate.md](DetailedDesign-locate.md) §2.4 の「spec の理由」の欄の言い方。**版 2 の `ceiling_unknown`・`camera_pose_unknown` も含め、§2.4 の 11 個すべてに説明を持つ**）。**`reason` の名前はそのまま出す**（言い換えた文だけにしない。記録と突き合わせるため）。知らない `reason` は名前だけ出す。
 
-**状態（`format_status`）**: `interface_version`・`phase`・`last_reject_reason` を 1 行で。**後片付けの完了（`format_cleanup`）**: `reason` と、昇降機を元の高さに戻したか（`lift_restored`）を 1 行で。**結果の表には `cleanup_limit_s`（後片付けの上限）も出す。**
+**状態（`format_status`）**: `interface_version`・`phase`・`last_reject_reason` を 1 行で。**後片付けの完了（`format_cleanup`）**: `reason` と、昇降機を元の高さに戻したか（`lift_restored`）を 1 行で。**結果の表には `cleanup_limit_s`（後片付けの上限）も出す。****表の下に「拾った吊り金具: N 個」を 1 行出す**（版 4。盤が 0 面のときも出す。一覧は記録と図で見る）。
 
 ## 5. 上から見た図（`draw_top_view`）
 
@@ -90,14 +90,14 @@
 | 大きさ | 800×800 px の画像（BGR の配列）を返す。書き出しは `locate_cli.py` が行う |
 | 向き | 機体の原点が中央。**機体の前（+x）が上、左（+y）が左** |
 | 縮尺 | 画像の半分の幅が「依頼の最大の距離（0 なら 5.0 m）＋ 0.5 m」 |
-| 描くもの | 1 m ごとの同心円 ／ 機体（前向きの三角）／ 依頼された範囲（扇の輪郭）／ 見た範囲（薄く塗った扇）／ 盤の矩形（中心・`yaw_rad`・`width_m`・`depth_m` から）と番号 ／ **基準の辺を太く** ／ `front_known` の盤は正面の向きに短い線 |
+| 描くもの | 1 m ごとの同心円 ／ 機体（前向きの三角）／ 依頼された範囲（扇の輪郭）／ 見た範囲（薄く塗った扇）／ 盤の矩形（中心・`yaw_rad`・`width_m`・`depth_m` から）と番号 ／ **基準の辺を太く** ／ `front_known` の盤は正面の向きに短い線 ／ **拾った吊り金具（`lugs`）を小さな点で**（版 4） |
 | 文字 | 数字と英字だけ（OpenCV の文字は日本語を描けない） |
 
 矩形の 4 隅: 基準の辺の法線 `n = (cos yaw, sin yaw)`、辺に沿う向き `t = (−sin yaw, cos yaw)` として、`中心 ± (depth/2) n ± (width/2) t`。基準の辺は `+n` の側の 2 隅を結ぶ辺。
 
 ## 6. 記録（`result_to_dict`）
 
-`--json` で書き出す中身: 依頼の値（度と rad）・結果（`reason`・盤の一覧・見た範囲・`cleanup_limit_s`）・後片付けの完了（`reason`・`lift_restored`）・依頼を受け付けた時刻。**盤の値は口の値のまま（rad・m）で書き、丸めない。**
+`--json` で書き出す中身: 依頼の値（度と rad）・結果（`reason`・盤の一覧・見た範囲・`cleanup_limit_s`・拾った吊り金具の一覧 `lugs`（版 4））・後片付けの完了（`reason`・`lift_restored`）・依頼を受け付けた時刻。**盤の値は口の値のまま（rad・m）で書き、丸めない。**
 
 ## 7. ホストから起こすスクリプト（`scripts/ss.sh`。`WP-TEST-02`。2026-11-19 案）
 
