@@ -14,7 +14,7 @@ import cv2
 import numpy as np
 
 # この道具が知っている口の版（-tester.md §3 の 3）
-INTERFACE_VERSION = "3"
+INTERFACE_VERSION = "4"
 
 DEFAULT_MAX_DISTANCE_M = 5.0
 IMAGE_SIZE = 800
@@ -136,6 +136,7 @@ def format_result(result):
     else:
         lines.append(f"盤は見つかりませんでした: {format_reason(reason)}")
     lines.append(f"後片付けの上限: {float(result.get('cleanup_limit_s', 0.0)):.1f} s")
+    lines.append(f"拾った吊り金具: {len(result.get('lugs', []))} 個")
     return "\n".join(lines)
 
 
@@ -155,6 +156,7 @@ ROBOT = (60, 60, 60)
 REQUEST = (200, 120, 0)
 SEEN = (255, 220, 170)
 PANEL = (0, 0, 200)
+LUG_POINT = (255, 0, 0)
 FRONT = (0, 140, 0)
 TEXT = (0, 0, 0)
 
@@ -266,6 +268,10 @@ def draw_top_view(result, goal=None):
             cv2.FONT_HERSHEY_SIMPLEX, 0.5, TEXT, 1,
         )
 
+    # 拾った吊り金具（小さな点）
+    for lug in result.get("lugs", []):
+        cv2.circle(image, to_px(float(lug["x_m"]), float(lug["y_m"])), 3, LUG_POINT, -1)
+
     cv2.putText(
         image, f"{radius:.1f}m", (8, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.5, TEXT, 1
     )
@@ -288,6 +294,7 @@ def result_to_dict(goal, result, cleanup=None, accepted_stamp=None):
             "seen_from_rad": list(result.get("seen_from_rad", [])),
             "seen_span_rad": list(result.get("seen_span_rad", [])),
             "cleanup_limit_s": result.get("cleanup_limit_s", 0.0),
+            "lugs": [dict(lug) for lug in result.get("lugs", [])],
         },
         "cleanup_done": (
             None
