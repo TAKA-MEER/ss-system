@@ -443,6 +443,33 @@ def test_two_lug_pick_by_conf():
     assert tops[0]["y_m"] == pytest.approx(0.275)
 
 
+def _fused_lug(x, y, conf=0.9, s_pos=0.01, n_views=1):
+    return {"p": np.array([x, y], float), "axis": 0.0, "s_pos": s_pos,
+            "s_axis": 1.0, "conf": conf, "n_views": n_views}
+
+
+def test_make_lug_points_range():
+    lugs = [_fused_lug(1.0, 0.0), _fused_lug(0.0, 1.0), _fused_lug(-1.0, 0.0), _fused_lug(10.0, 0.0)]
+    got = P.make_lug_points(lugs, 0.0, math.pi / 2.0, 2.0, 2.35)
+    assert len(got) == P.count_lugs_in_range(lugs, 0.0, math.pi / 2.0, 2.0) == 2
+    assert {(g["x_m"], g["y_m"]) for g in got} == {(1.0, 0.0), (0.0, 1.0)}
+
+
+def test_make_lug_points_fields():
+    lugs = [_fused_lug(2.0, 0.0, conf=0.5, s_pos=0.02, n_views=3),
+            _fused_lug(2.5, 0.0, conf=0.9, s_pos=0.01, n_views=1)]
+    got = P.make_lug_points(lugs, 0.0, 2 * math.pi, 5.0, 2.35)
+    assert [g["confidence"] for g in got] == [0.9, 0.5]
+    for point in got:
+        assert point["ring_height_m"] == pytest.approx(2.35 + A.RING_DZ)
+        assert point["height_measured"] is False
+    assert got[0]["pos_std_m"] == pytest.approx(0.01)
+    assert got[0]["views"] == 1
+    assert got[1]["pos_std_m"] == pytest.approx(0.02)
+    assert got[1]["views"] == 3
+    assert (got[1]["x_m"], got[1]["y_m"]) == pytest.approx((2.0, 0.0))
+
+
 def test_pos_std_four_lugs_has_no_axis_term():
     """金具 4 個の盤には足さない（リング面の向きのばらつきで位置の標準偏差が変わらない）。"""
     tops = []
