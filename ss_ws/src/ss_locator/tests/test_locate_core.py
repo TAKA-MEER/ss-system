@@ -507,12 +507,12 @@ def test_core_partial(stopper):
     assert results[0].seen_span and results[0].seen_span[0] > 0.0
 
 
-def _run_obs_core(params, shots_obs):
+def _run_obs_core(params, shots_obs, req=None):
     """観測を最初の数枚で渡し、走査の終わりまで進めて `SendResult` を返す。"""
     core = LocateCore(params)
     core.step(LiftState(1.9, False, "none", 10.0, 10.0), 0.0)
     core.step(CameraState(0.0, 0.1), 0.0)
-    assert core.accept(goal(), 0.0) is None
+    assert core.accept(req if req is not None else goal(), 0.0) is None
     core.step(Tick(), 0.0)
     core.step(LiftState(params["scan_camera_height_m"], True, "none", 10.0, 10.0), 1.0)
     assert core.stage == LocateCore.SCANNING
@@ -545,6 +545,24 @@ def test_core_result_has_lugs():
     for lug in result.lugs:
         assert lug["ring_height_m"] == pytest.approx(2.35 + assemble.RING_DZ)
         assert lug["height_measured"] is False
+
+
+def test_core_lugs_filtered_by_request_range():
+    # 盤になる 4 個（方位 0°・距離約 2.4 m）に加え、方位の外（135°）と
+    # max_distance_m より遠い（4 m）金具を同じ場面で拾う。範囲の外の 2 個は
+    # SendResult.lugs に入らず、中の 4 個だけが入る（_finish が依頼の範囲を渡すことを縛る）
+    points = [(2.0, -0.3), (2.0, 0.3), (2.8, 0.3), (2.8, -0.3), (-1.0, 1.0), (4.0, 0.0)]
+    def obs_for(view):
+        return [{"view": view, "p": np.array(p, float), "axis": 0.0,
+                 "s_axis": 1.0, "s_pos": 0.01, "conf": 0.9, "dist": 2.0} for p in points]
+    req = goal(azimuth_from_rad=-math.pi / 4.0, azimuth_span_rad=math.pi / 2.0, max_distance_m=3.0)
+    result = _run_obs_core(make_params(), {0: obs_for(0), 1: obs_for(1)}, req=req)
+    assert result.reason == "completed"
+    assert len(result.panels) >= 1
+    assert len(result.lugs) == 4
+    got = {(round(lug["x_m"], 1), round(lug["y_m"], 1)) for lug in result.lugs}
+    assert got == {(2.0, -0.3), (2.0, 0.3), (2.8, 0.3), (2.8, -0.3)}
+    assert all(lug["views"] >= 2 for lug in result.lugs)
 
 
 def test_core_lugs_on_timeout():
