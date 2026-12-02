@@ -16,8 +16,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[4]
 SCRIPT = REPO_ROOT / "scripts" / "ss.sh"
 
-STATUS_IDLE = "状態: interface_version=3  phase=IDLE  last_reject_reason=-"
-STATUS_SCANNING = "状態: interface_version=3  phase=SCANNING  last_reject_reason=-"
+STATUS_IDLE = "状態: interface_version=4  phase=IDLE  last_reject_reason=-"
+STATUS_SCANNING = "状態: interface_version=4  phase=SCANNING  last_reject_reason=-"
 
 FAKE_DOCKER = """#!/usr/bin/env bash
 set -u
@@ -62,7 +62,7 @@ case "$cmd" in
       if [ "$count" -le "${SS_FAKE_STATUS_FAIL_TIMES:-0}" ]; then
         exit "${SS_FAKE_STATUS_CODE:-3}"
       fi
-      printf '%s\\n' "${SS_FAKE_STATUS_OUTPUT:-状態: interface_version=3  phase=IDLE  last_reject_reason=-}"
+      printf '%s\\n' "${SS_FAKE_STATUS_OUTPUT:-状態: interface_version=4  phase=IDLE  last_reject_reason=-}"
       exit 0
     fi
     exit "${SS_FAKE_EXEC_CODE:-0}"

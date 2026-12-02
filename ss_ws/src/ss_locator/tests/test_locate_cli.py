@@ -331,7 +331,7 @@ def test_cli_busy():
 def test_cli_status_only(rig):
     code, lines = run(["--status"])
     assert code == 0
-    assert any("IDLE" in l and "interface_version=3" in l for l in lines)
+    assert any("IDLE" in l and "interface_version=4" in l for l in lines)
     time.sleep(0.3)
     assert rig.idle()
     assert not any("受け付けました" in l for l in lines)
@@ -392,6 +392,20 @@ def test_cli_json_has_depth_measured(rig, tmp_path):
     assert len(data["result"]["panels"]) >= 1
     for panel in data["result"]["panels"]:
         assert isinstance(panel["depth_measured"], bool)
+
+
+def test_cli_json_has_lugs(rig, tmp_path):
+    record = tmp_path / "result.json"
+    code, lines = run(["--yes", "--json", str(record)])
+    assert code == 0
+    assert any("拾った吊り金具:" in l for l in lines)
+    data = json.loads(record.read_text(encoding="utf-8"))
+    lugs = data["result"]["lugs"]
+    assert len(lugs) >= 1
+    for lug in lugs:
+        assert set(lug) == {"x_m", "y_m", "ring_height_m", "height_measured", "pos_std_m", "confidence", "views"}
+        assert lug["height_measured"] is False
+        assert lug["views"] >= 1
 
 
 def test_cli_bad_args():

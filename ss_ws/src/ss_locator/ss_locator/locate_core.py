@@ -109,6 +109,7 @@ class SendResult:
     seen_from: list
     seen_span: list
     cleanup_limit_s: float = 0.0
+    lugs: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -515,7 +516,14 @@ class LocateCore:
         self._cleanup_limit = (
             self._cleanup_limit_s(reason != "camera_pose_unknown") if restoring else 0.0
         )
-        cmds = [SendResult(reason, found, seen_from, seen_span, self._cleanup_limit)]
+        lug_points = panels.make_lug_points(
+            lugs,
+            self._goal.azimuth_from_rad,
+            self._goal.azimuth_span_rad,
+            self._max_distance,
+            top_height,
+        )
+        cmds = [SendResult(reason, found, seen_from, seen_span, self._cleanup_limit, tuple(lug_points))]
         self.stage = None
         self._phase = None
         self._awaiting_frame = False

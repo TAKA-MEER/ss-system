@@ -507,6 +507,86 @@ def test_core_partial(stopper):
     assert results[0].seen_span and results[0].seen_span[0] > 0.0
 
 
+def _run_obs_core(params, shots_obs, req=None):
+    """観測を最初の数枚で渡し、走査の終わりまで進めて `SendResult` を返す。"""
+    core = LocateCore(params)
+    core.step(LiftState(1.9, False, "none", 10.0, 10.0), 0.0)
+    core.step(CameraState(0.0, 0.1), 0.0)
+    assert core.accept(req if req is not None else goal(), 0.0) is None
+    core.step(Tick(), 0.0)
+    core.step(LiftState(params["scan_camera_height_m"], True, "none", 10.0, 10.0), 1.0)
+    assert core.stage == LocateCore.SCANNING
+    results = []
+    now = 2.0
+    for shot in range(len(core._shots)):
+        core.step(CameraState(0.0, 0.1, arrived=True), now)
+        commands = core.step(Tick(), now + params["settle_s"])
+        assert any(isinstance(c, RequestFrame) for c in commands)
+        obs = shots_obs.get(shot, [])
+        commands = core.step(FrameDone(0.0, obs, True), now + params["settle_s"] + 0.1)
+        results.extend(c for c in commands if isinstance(c, SendResult))
+        now += 1.0
+    assert len(results) == 1
+    return results[0]
+
+
+def test_core_result_has_lugs():
+    points = [(2.0, -0.3), (2.0, 0.3), (2.8, 0.3), (2.8, -0.3), (4.0, 2.0)]
+    def obs_for(view):
+        return [{"view": view, "p": np.array(p, float), "axis": 0.0,
+                 "s_axis": 1.0, "s_pos": 0.01, "conf": 0.9, "dist": 2.0} for p in points]
+    result = _run_obs_core(make_params(), {0: obs_for(0), 1: obs_for(1)})
+    assert result.reason == "completed"
+    assert len(result.panels) >= 1
+    assert len(result.lugs) == 5
+    assert all(lug["views"] >= 2 for lug in result.lugs)
+    isolated = [lug for lug in result.lugs if abs(lug["x_m"] - 4.0) < 0.05 and abs(lug["y_m"] - 2.0) < 0.05]
+    assert len(isolated) == 1
+    for lug in result.lugs:
+        assert lug["ring_height_m"] == pytest.approx(2.35 + assemble.RING_DZ)
+        assert lug["height_measured"] is False
+
+
+def test_core_lugs_filtered_by_request_range():
+    # 盤になる 4 個（方位 0°・距離約 2.4 m）に加え、方位の外（135°）と
+    # max_distance_m より遠い（4 m）金具を同じ場面で拾う。範囲の外の 2 個は
+    # SendResult.lugs に入らず、中の 4 個だけが入る（_finish が依頼の範囲を渡すことを縛る）
+    points = [(2.0, -0.3), (2.0, 0.3), (2.8, 0.3), (2.8, -0.3), (-1.0, 1.0), (4.0, 0.0)]
+    def obs_for(view):
+        return [{"view": view, "p": np.array(p, float), "axis": 0.0,
+                 "s_axis": 1.0, "s_pos": 0.01, "conf": 0.9, "dist": 2.0} for p in points]
+    req = goal(azimuth_from_rad=-math.pi / 4.0, azimuth_span_rad=math.pi / 2.0, max_distance_m=3.0)
+    result = _run_obs_core(make_params(), {0: obs_for(0), 1: obs_for(1)}, req=req)
+    assert result.reason == "completed"
+    assert len(result.panels) >= 1
+    assert len(result.lugs) == 4
+    got = {(round(lug["x_m"], 1), round(lug["y_m"], 1)) for lug in result.lugs}
+    assert got == {(2.0, -0.3), (2.0, 0.3), (2.8, 0.3), (2.8, -0.3)}
+    assert all(lug["views"] >= 2 for lug in result.lugs)
+
+
+def test_core_lugs_on_timeout():
+    rig = Rig(detector=OneLugOnceDetector(), params=make_params(time_limit_s=1.0))
+    rig.prime()
+    assert rig.accept(goal(time_limit_s=1.0)) is None
+    run_one_frame(rig)
+    rig.advance(1.0)
+    results = rig.results()
+    assert len(results) == 1
+    assert results[0].reason == "timeout"
+    assert len(results[0].lugs) == 1
+    rig = Rig(detector=OneLugOnceDetector())
+    rig.prime()
+    assert rig.accept(goal()) is None
+    run_one_frame(rig)
+    rig.post(Cancel())
+    rig.flush()
+    results = rig.results()
+    assert len(results) == 1
+    assert results[0].reason == "canceled"
+    assert len(results[0].lugs) == 1
+
+
 # ---------------------------------------------------------------- 後片付け
 class NoSpeedLift(FakeLift):
     """速さを知らせない昇降部（`LiftState` の速さが `None`）。"""

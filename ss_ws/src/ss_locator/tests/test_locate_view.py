@@ -103,8 +103,7 @@ def test_format_result_depth_mark():
     rows = [l for l in text.splitlines() if l.startswith(" 1 ") or l.startswith(" 2 ")]
     assert "0.86*" in rows[0]
     assert "0.60*" not in rows[1]
-    assert "*" in text.splitlines()[-2]  # 後片付けの上限の行の前
-    assert text.splitlines()[-2] == "* 奥行きは測っていない（既定値）"
+    assert "* 奥行きは測っていない（既定値）" in text.splitlines()
 
     text_all = lv.format_result(result([measured]))
     assert "*" not in text_all
@@ -134,8 +133,31 @@ def test_cleanup_wait_limit_s():
 def test_format_cleanup_and_status():
     c = lv.format_cleanup({"reason": "completed", "lift_restored": True})
     assert "completed" in c and "True" in c
-    s = lv.format_status({"interface_version": "3", "phase": "IDLE", "last_reject_reason": ""})
-    assert "3" in s and "IDLE" in s
+    s = lv.format_status({"interface_version": "4", "phase": "IDLE", "last_reject_reason": ""})
+    assert "4" in s and "IDLE" in s
+
+
+def lug(x=3.0, y=0.0):
+    return {"x_m": x, "y_m": y, "ring_height_m": 2.3865, "height_measured": False,
+            "pos_std_m": 0.01, "confidence": 0.9, "views": 2}
+
+
+def test_format_result_lug_count():
+    text = lv.format_result(result([panel()], ))
+    assert "拾った吊り金具: 0 個" in text
+    text = lv.format_result(dict(result([panel()]), lugs=[lug(), lug(0.0, 3.0)]))
+    assert "拾った吊り金具: 2 個" in text
+    text_empty = lv.format_result(dict(result([], reason="no_lugs"), lugs=[lug()]))
+    assert "拾った吊り金具: 1 個" in text_empty
+
+
+def test_draw_top_view_lugs():
+    empty = lv.draw_top_view(result([]), GOAL)
+    with_lug = lv.draw_top_view(dict(result([]), lugs=[lug()]), GOAL)
+    d = _diff(empty, with_lug)
+    assert d[:400].any()
+    cols = np.where(d.any(axis=0))[0]
+    assert abs(cols.mean() - 400) < 60
 
 
 def _diff(a, b):
@@ -191,3 +213,6 @@ def test_result_to_dict_keeps_values():
     assert record["cleanup_done"]["lift_restored"] is True
     assert record["goal"]["azimuth_span_rad"] == pytest.approx(2 * math.pi)
     assert record["accepted_stamp"] == 123.5
+    assert record["result"]["lugs"] == []
+    record2 = lv.result_to_dict(GOAL, dict(r, lugs=[lug(x=2.413123456789)]), None, 1.0)
+    assert record2["result"]["lugs"][0]["x_m"] == 2.413123456789

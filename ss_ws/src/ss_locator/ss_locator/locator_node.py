@@ -24,7 +24,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 
 from ss_msgs.action import LocatePanels
-from ss_msgs.msg import CleanupDone, LocatorStatus, PanelTop
+from ss_msgs.msg import CleanupDone, LocatorStatus, LugPoint, PanelTop
 from unique_identifier_msgs.msg import UUID
 
 from . import assemble, geometry, scan_plan, shot_log
@@ -50,7 +50,7 @@ from .locate_core import (
     Tick,
 )
 
-INTERFACE_VERSION = "3"
+INTERFACE_VERSION = "4"
 
 ACTION_NAME = "/ss/locate/panels"
 CLEANUP_TOPIC = "/ss/locate/cleanup_done"
@@ -693,6 +693,16 @@ class LocatorNode(Node):
         result.seen_from_rad = [float(v) for v in command.seen_from]
         result.seen_span_rad = [float(v) for v in command.seen_span]
         result.cleanup_limit_s = float(command.cleanup_limit_s)
+        for lug in getattr(command, "lugs", ()):
+            point = LugPoint()
+            point.x_m = float(lug["x_m"])
+            point.y_m = float(lug["y_m"])
+            point.ring_height_m = float(lug["ring_height_m"])
+            point.height_measured = bool(lug["height_measured"])
+            point.pos_std_m = float(lug["pos_std_m"])
+            point.confidence = float(lug["confidence"])
+            point.views = int(lug["views"])
+            result.lugs.append(point)
         return result
 
     def _send_cleanup_done(self, command):

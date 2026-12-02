@@ -112,6 +112,18 @@ def _panel_to_dict(panel):
     }
 
 
+def _lug_to_dict(lug):
+    return {
+        "x_m": lug.x_m,
+        "y_m": lug.y_m,
+        "ring_height_m": lug.ring_height_m,
+        "height_measured": bool(lug.height_measured),
+        "pos_std_m": lug.pos_std_m,
+        "confidence": lug.confidence,
+        "views": int(lug.views),
+    }
+
+
 def _result_to_dict(result):
     return {
         "reason": result.reason,
@@ -119,6 +131,7 @@ def _result_to_dict(result):
         "seen_from_rad": [float(v) for v in result.seen_from_rad],
         "seen_span_rad": [float(v) for v in result.seen_span_rad],
         "cleanup_limit_s": float(result.cleanup_limit_s),
+        "lugs": [_lug_to_dict(lug) for lug in result.lugs],
     }
 
 

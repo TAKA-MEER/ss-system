@@ -8,6 +8,7 @@ find_package(unique_identifier_msgs REQUIRED)
 
 rosidl_generate_interfaces(${PROJECT_NAME}
   "action/LocatePanels.action"
+  "msg/LugPoint.msg"
   "msg/PanelTop.msg"
   "msg/CleanupDone.msg"
   "msg/LocatorStatus.msg"

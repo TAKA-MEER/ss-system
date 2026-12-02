@@ -7,7 +7,7 @@ import math
 
 import numpy as np
 
-from .assemble import LUG_INSET, _between, _line_dist, _pair_center
+from .assemble import LUG_INSET, RING_DZ, _between, _line_dist, _pair_center
 from .scan_plan import normalize
 
 TAU = 2.0 * math.pi
@@ -418,18 +418,43 @@ def filter_panels(tops, azimuth_from_rad, azimuth_span_rad, max_distance_m):
     return out
 
 
+def _lug_in_range(lug, azimuth_from_rad, azimuth_span_rad, max_distance_m):
+    p = np.asarray(lug["p"], float)
+    x, y = float(p[0]), float(p[1])
+    if not _in_range(math.atan2(y, x), azimuth_from_rad, azimuth_span_rad):
+        return False
+    return math.hypot(x, y) <= max_distance_m
+
+
 def count_lugs_in_range(lugs, azimuth_from_rad, azimuth_span_rad, max_distance_m):
     """`fuse` 後の金具のうち、範囲と距離に入るものの数。"""
-    n = 0
+    return sum(
+        1
+        for lug in lugs
+        if _lug_in_range(lug, azimuth_from_rad, azimuth_span_rad, max_distance_m)
+    )
+
+
+def make_lug_points(lugs, azimuth_from_rad, azimuth_span_rad, max_distance_m, top_height_m):
+    """`fuse` の金具 → 返す金具の dict の並び（範囲の中だけ・`confidence` の高い順）。"""
+    points = []
     for lug in lugs:
+        if not _lug_in_range(lug, azimuth_from_rad, azimuth_span_rad, max_distance_m):
+            continue
         p = np.asarray(lug["p"], float)
-        x, y = float(p[0]), float(p[1])
-        if not _in_range(math.atan2(y, x), azimuth_from_rad, azimuth_span_rad):
-            continue
-        if math.hypot(x, y) > max_distance_m:
-            continue
-        n += 1
-    return n
+        points.append(
+            {
+                "x_m": float(p[0]),
+                "y_m": float(p[1]),
+                "ring_height_m": float(top_height_m) + RING_DZ,
+                "height_measured": False,
+                "pos_std_m": float(lug["s_pos"]),
+                "confidence": float(lug["conf"]),
+                "views": int(lug["n_views"]),
+            }
+        )
+    points.sort(key=lambda point: -point["confidence"])
+    return points
 
 
 def finish_reason(n_lugs_in_range, n_panels):
