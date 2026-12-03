@@ -136,6 +136,7 @@
 | `last_reject_reason` | string | 最後に拒否した依頼の理由（`busy`／`bad_range`／`bad_distance`／`bad_time_limit`）。無ければ空 |
 
 - `status_period_ms`（暫定 200 ms）ごと＋`phase` が変わったとき。QoS: reliable・transient_local・depth 1。
+- **周期は依頼の処理中も保つ**（2026-12-03。fk の sim で、PC が重いときに 2.1 s 空いた。`WP-LOC-06`）。周期の分は**専用のスレッド**が出す（executor・ノードの `_lock` を待たない。中身は `phase` 等が変わるたびに更新する控え）。**検出は子プロセス**で行い（モデルは子が起動時に 1 回読む）、ノードの Python と GIL を分ける（混んだ PC では、GIL を持ったまま CPU から外されたスレッドが、ほかのスレッドを全部止めるため。調べた値: 何もしていない PC で、実物の検出 0.3 s の間も 200 ms の周期は 0.200 s のまま）。
 - **依頼する側は、`status_period_ms` の 5 倍（1 s）届かなければ「通信できない」とみなす**ことを勧める（判定と値は依頼する側が持つ）。
 
 ## 5. この案で決めないもの

@@ -36,6 +36,7 @@
 | `WP-EST-07` | 金具 3 個の大きな盤を組む・大きな長方形の探し方を速くする | `WP-EST-06` | 済み（2026-12-02 マージ） |
 | `WP-SCAN-02` | 走査の段を実際の見下ろしで決める・依頼の途中の経過をログに出す | `WP-SCAN-01` | 済み（2026-12-02 マージ） |
 | `WP-LOC-05` | 口の版 4（拾った吊り金具の一覧 `lugs`） | `WP-SCAN-02` | 済み（2026-12-02 マージ） |
+| `WP-LOC-06` | 依頼の処理中も状態を周期どおり出す（状態は専用のスレッド・検出は子プロセス） | `WP-LOC-05` | できる |
 
 先行試作は `../../lifting-lug-pose` の `9265d2d`。**試作のリポジトリは読むだけで、書き換えない。**
 
@@ -588,6 +589,33 @@ docker run --rm -v "$PWD":/ws ss-system:dev bash scripts/test.sh          # 0 �
 **受け入れ条件**: `docker run --rm -v "$PWD":/ws ss-system:dev bash scripts/test.sh` が 0 で終わる。
 
 **変異チェック（実装管理担当が自分で回す）**: (1) 外す処理を呼ばない、(2) 格子の頭打ちを外す、(3) 道具が `--reject-m` を渡さない（既定と違う値で縛る）、のそれぞれで試験が落ちること。
+
+## `WP-LOC-06` 依頼の処理中も状態を周期どおり出す
+
+**状態: 2026-12-03 案。fk-system の依頼（fk `cf84acf`）。期限つきの例外のもとで実装管理担当が受けた。**口（型・版）は変えない。**マージしたらコミットを fk-system に知らせる。**
+
+**経緯**: fk の sim で、依頼の処理中に状態の `header.stamp` が 2.13 s 空き、fk が `ss_link_lost` で止まった（PC が重く、検出 1 回が 2.68 s）。何もしていない PC では、実物の検出（0.3 s）の間も別スレッドの 200 ms 周期は保たれた（実装管理担当が測った）。混んだ PC で、GIL を持ったスレッドが CPU から外されると、ノードの Python のスレッドが全部止まるのが見立て。今は周期の状態を executor のタイマー（`_on_timer`。`_lock` を持って `locate_core` を回す）が出し、偽のカメラでは検出もタイマーの中で走る。
+
+**読む節**: [-locate.md](DetailedDesign-locate.md) §4、`locator_node.py`（`_on_timer`・`_publish_status`・`_handle_frame`・`_on_captured`・`_frame_events`・`destroy_node`・`main`）、`detector.py`、`fakes.py`（`FakeDetector`）、`hve_camera.py`（`capture`）。
+
+| やること | 中身 |
+| --- | --- |
+| 状態のスレッド | `LocatorNode` に専用のスレッド（daemon）を持たせ、`status_period_ms` ごとに `/ss/locate/status` を出す。**期限の時刻で回す**（`sleep(period)` を積み重ねてずらさない）。出す中身（`phase`・`goal_id`・`last_reject_reason`）は、小さな専用のロックで守った控えから作り、**ノードの `_lock` も executor も待たない**。控えは今 `_publish_status` が中身を決めている所（`_pending_cleanup` も含め）で更新する。`phase` が変わったときにすぐ出す今の動きは残す。`_on_timer` の「この周期で出していなければ出す」はやめる（周期の分はスレッドだけが出す）。`destroy_node` で止める |
+| 検出の子プロセス | 新しい `detect_worker.py`: `multiprocessing` の **spawn**（fork しない）で子を 1 つ起こし、子が起動時に検出器を作る（実物は `Detector`、偽は `FakeDetector`。作り方の引数だけを渡す）。親は `detect(入力)` で入力を送り、結果（キーポイント・確信度）を待つ。**待つ間は GIL を放す**（パイプの受信）。子が死んだ・`detect_timeout_s`（既定 30）を過ぎた → その 1 枚は失敗（今の例外のときと同じ `FrameDone` の失敗）にし、子を起こし直す。`destroy_node` で子を止める（残さない） |
+| パラメータ | `detect_in_subprocess`（既定 true。false なら今と同じく同じプロセスで検出）、`detect_timeout_s`。`config/locator.yaml` にも書く。**試験だけで使う** `fake_detect_hold_gil_s`（既定 0）: 偽の検出の中で、GIL を持ったままその秒数止まる（`ctypes.PyDLL(None).usleep` など。PyDLL は呼ぶ間 GIL を放さない） |
+| 変えないもの | `locate_core.py`・口（`ss_msgs`）・`_lock` の守り方（状態の控え以外）・検出の結果の中身 |
+
+| 試験 | 確かめること |
+| --- | --- |
+| `test_node_status_period_under_gil_hold` | 偽で、`fake_detect_hold_gil_s` 1.5・`status_period_ms` 200・`detect_in_subprocess` true で依頼を最後まで回す。受けた状態の `header.stamp` の間隔が、依頼の間ずっと **0.35 s 以下**。結果は今と同じ盤（`completed`） |
+| `test_node_status_gap_without_subprocess` | 同じ場面で `detect_in_subprocess` false なら、間隔の最大が **1.0 s 以上**になる（上の試験が症状を捕まえられることの証し） |
+| `test_node_status_thread_ignores_lock` | ノードの `_lock` を試験の側で 1.0 s 持ったままでも、状態の間隔が 0.35 s 以下 |
+| `test_detect_worker_roundtrip`・`test_detect_worker_restart` | 偽の検出器で、子の結果が同じプロセスの結果と一致する。子を殺すと、その 1 枚は失敗になり、次の 1 枚は起こし直した子で通る |
+| `test_detect_worker_timeout` | `detect_timeout_s` を過ぎると失敗で返り、子を起こし直す |
+| `test_node_shutdown_stops_worker` | `destroy_node` のあと、子プロセスが残っていない |
+| 既存 | 状態の周期・`phase` が変わったときにすぐ出す・`CLEANING` の見せ方の試験がそのまま通る |
+
+**変異チェック（実装管理担当が自分で回す）**: (1) 状態のスレッドで `_lock` を取ってから出す、(2) `detect_in_subprocess` を見ずに常に同じプロセスで検出する、(3) 状態のスレッドを `sleep(period)` の積み重ねでなく、出したあと 1.0 s 待つ、(4) 子が死んだときに起こし直さない、(5) `destroy_node` で子を止めない、のそれぞれで試験が落ちること。
 
 ## `WP-LOC-05` 口の版 4
 
