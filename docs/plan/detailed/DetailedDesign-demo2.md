@@ -131,15 +131,17 @@ slides:
 | Windows | `msedge`（無ければ `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`）→ `chrome` | `--kiosk <url> --edge-kiosk-type=fullscreen --no-first-run`（Chrome は `--kiosk <url> --no-first-run`） |
 | Linux | `chromium-browser` → `chromium` → `google-chrome` → `firefox` | Chromium・Chrome は `--kiosk --no-first-run --app=<url>`、Firefox は `--kiosk <url>` |
 
+Chromium 系（Edge・Chrome・Chromium）には専用のプロフィール `--user-data-dir=<場所>` を付ける（Windows は `%LOCALAPPDATA%\ss-demo2-browser`、Linux は `~/.cache/ss-demo2-browser`。リポジトリの外）。付けないと、ふだん使いのブラウザが開いているとき `--kiosk` が無視されて普通の窓で開く（2026-12-10 受け入れ検査で決めた）。
+
 ### 6.3 起動スクリプト
 
 | スクリプト | 中身 |
 | --- | --- |
 | `scripts/demo2.sh`（Linux） | リポジトリ直下を求める。`--setup` なら `.venv-demo2` を作って `demo2/requirements.txt` を入れる（torch は CPU 版の索引から）。ふだんは `.venv-demo2` の Python で `PYTHONPATH=<直下>/ss_ws/src/ss_locator python -m ss_locator.demo2 --kiosk <残りの引数>`。venv が無ければ `--setup` を勧めて 1 で終わる。モデルが無ければ置き場所を書いて 1 で終わる |
-| `scripts/demo2.ps1`（Windows） | 同じことを PowerShell で（`-Setup`）。venv の Python は `.venv-demo2\Scripts\python.exe` |
+| `scripts/demo2.ps1`（Windows） | 同じことを PowerShell で（`-Setup`）。venv の Python は `.venv-demo2\Scripts\python.exe`。**UTF-8 の BOM 付きで保存する**（Windows PowerShell 5.1 は BOM なしの日本語を読み違えて構文エラーになる） |
 | `demo2/requirements.txt` | `numpy`・`opencv-python`・`pyyaml`・`torch`・`torchvision`・`ultralytics==8.4.194`（Docker と同じ版） |
 
-`.venv-demo2/` は `.gitignore` に足す。
+`.venv-demo2/` は `.gitignore` に足す。`setup.py` の `packages` に `ss_locator.demo2` を、`package_data` に `web/` を入れる（Docker の試験は colcon で install したものを読むため）。
 
 ## 7. 試験の考え方
 

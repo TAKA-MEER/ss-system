@@ -130,4 +130,6 @@ fk-system から写した（元は th-system・hve-system で踏んだものの�
 - **`orca worktree create` は `origin/main` から切る。**push していないコミットが入らないので、作ったらすぐ `git -C <worktree> reset --hard main` で合わせる（作業前なので失うものは無い。2026-11-05）。
 - **Git Bash から `docker run -v` を打つときは `MSYS_NO_PATHCONV=1` を付け、`$PWD` ではなく `$(pwd -W)` を渡す**（パスが変換されて壊れる）。PowerShell なら `${PWD}` のままでよい。
 - Windows から Docker に bind mount した `ss_ws` では colcon が clock skew の警告を出し、型定義を戻した後も古い生成物を使うことがある。必要なら `ss_ws/build/ss_msgs` と `ss_ws/install/ss_msgs` を消して再ビルドする。
+- **Windows PowerShell 5.1 で動かす `.ps1` に日本語を書くなら UTF-8 の BOM 付きで保存する**（BOM なしだと cp932 として読み、`Unexpected token` の構文エラーになる。2026-12-10、`scripts/demo2.ps1`）。
+- **展示デモ（demo_v2）の試験はホストでも回せる**: `PYTHONPATH=ss_ws/src/ss_locator .venv-demo2/Scripts/python.exe -m pytest ss_ws/src/ss_locator/tests/test_demo2_core.py ss_ws/src/ss_locator/tests/test_demo2_server.py`（venv は `scripts/demo2.ps1 -Setup` で作り、pytest は別に入れる）。
 - **コンテナ（`--network host`）の中からは `hve-lift.local`（mDNS）が引けない。ホストからは引ける**（2026-11-19）。`ss.sh start` には `--lift-host <IP>` を渡す。渡し忘れると依頼が昇降機を動かさずに `lift_refused` で返る（高さを一度も受け取れていない）。

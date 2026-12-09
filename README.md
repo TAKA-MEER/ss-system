@@ -14,6 +14,7 @@
 | 何が決まっていないか | [docs/plan/spec/Spec-open.md](docs/plan/spec/Spec-open.md) |
 | どう実装するか | [docs/plan/detailed/README.md](docs/plan/detailed/README.md) |
 | 実装の順番・進み具合 | [docs/plan/ImplementationPlan.md](docs/plan/ImplementationPlan.md) |
+| 展示ブースで認識を見せる画面（demo_v2）の動かし方 | [docs/展示デモ.md](docs/展示デモ.md) |
 | 作業のしかた（人・AI 共通） | [CLAUDE.md](CLAUDE.md)（codex は [AGENTS.md](AGENTS.md) から入る） |
 
 関連リポジトリ（同じ `TM/` 配下）:
