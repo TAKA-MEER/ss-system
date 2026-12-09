@@ -139,14 +139,18 @@ def test_browser_command(monkeypatch) -> None:
     url = "http://127.0.0.1:8765/"
     only = lambda name, table: (lambda n: table.get(n))  # noqa: E731
 
-    win = core.browser_command(url, "win32", only("msedge", {"msedge": "C:/edge/msedge.exe"}))
+    win = core.browser_command(url, "win32", only("msedge", {"msedge": "C:/edge/msedge.exe"}), user_data_dir="C:/profile")
     assert win[0].endswith("msedge.exe") and "--kiosk" in win and url in win
+    assert "--user-data-dir=C:/profile" in win
 
     linux = core.browser_command(
         url, "linux", only("chromium", {"chromium": "/usr/bin/chromium"})
     )
     assert linux[0] == "/usr/bin/chromium"
     assert f"--app={url}" in linux
+    assert "--user-data-dir=/tmp/profile" in core.browser_command(
+        url, "linux", only("chromium", {"chromium": "/usr/bin/chromium"}), user_data_dir="/tmp/profile"
+    )
 
     firefox = core.browser_command(
         url, "linux", only("firefox", {"firefox": "/usr/bin/firefox"})

@@ -198,23 +198,28 @@ def load_slides(folder):
     return {"slides": slides, "warnings": warnings, "interval_s": interval_s}
 
 
-def browser_command(url, platform, which):
-    """全画面で開くブラウザのコマンドの引数。見つからなければ `None`。"""
+def browser_command(url, platform, which, user_data_dir=None):
+    """全画面で開くブラウザのコマンドの引数。見つからなければ `None`。
+
+    Chromium 系には専用プロフィール `--user-data-dir` を付ける
+    （既定プロフィールで開くと `--kiosk` が無視されるため）。
+    """
+    profile = [f"--user-data-dir={user_data_dir}"] if user_data_dir else []
     if platform in ("win32", "windows"):
         edge = which("msedge")
         if edge is None and _FALLBACK_EDGE.is_file():
             edge = str(_FALLBACK_EDGE)
         if edge is not None:
-            return [str(edge), "--kiosk", url, "--edge-kiosk-type=fullscreen", "--no-first-run"]
+            return [str(edge), "--kiosk", url, "--edge-kiosk-type=fullscreen", "--no-first-run", *profile]
         chrome = which("chrome")
         if chrome is not None:
-            return [str(chrome), "--kiosk", url, "--no-first-run"]
+            return [str(chrome), "--kiosk", url, "--no-first-run", *profile]
         return None
     if platform in ("linux", "linux2", "linux3"):
         for name in ("chromium-browser", "chromium", "google-chrome"):
             found = which(name)
             if found is not None:
-                return [str(found), "--kiosk", "--no-first-run", f"--app={url}"]
+                return [str(found), "--kiosk", "--no-first-run", f"--app={url}", *profile]
         firefox = which("firefox")
         if firefox is not None:
             return [str(firefox), "--kiosk", url]

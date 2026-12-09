@@ -115,6 +115,15 @@ def _file_factory(path):
     return factory
 
 
+def _browser_profile_dir() -> str:
+    # 専用プロフィールで開かないと --kiosk が無視されるブラウザがある。
+    # リポジトリの外（ブラウザが書く場所）に置く。
+    if sys.platform.startswith("win"):
+        base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        return str(Path(base) / "ss-demo2-browser")
+    return str(Path.home() / ".cache" / "ss-demo2-browser")
+
+
 def serve(detector, args, defaults) -> int:
     """検出器・入力・HTTP を起こして Ctrl+C まで待ち受ける。"""
     repo_root = _repo_root()
@@ -161,7 +170,7 @@ def serve(detector, args, defaults) -> int:
 
     print(url, flush=True)
     if args.kiosk:
-        command = browser_command(url, sys.platform, shutil.which)
+        command = browser_command(url, sys.platform, shutil.which, _browser_profile_dir())
         if command is not None:
             subprocess.Popen(command)
         else:
