@@ -355,7 +355,6 @@ def test_no_ros_import() -> None:
 
 
 def test_demo2_ps1_has_utf8_bom() -> None:
-    # Windows PowerShell 5.1 は BOM なし UTF-8 を cp932 と読むため BOM が要る。
     repo = Path(__file__).resolve().parents[4]
     data = (repo / "scripts" / "demo2.ps1").read_bytes()
     assert data[:3] == b"\xef\xbb\xbf"
@@ -384,3 +383,224 @@ def test_writes_no_files(tmp_path, monkeypatch) -> None:
         read_thread.join(timeout=TIMEOUT_S)
         infer_thread.join(timeout=TIMEOUT_S)
     assert {p for p in work.rglob("*")} == before
+
+
+# --- 受け入れ検査で足した呼び出し側の試験 (a〜f) -------------------------
+
+
+def test_server_binds_loopback(http_env) -> None:  # a
+    assert http_env["server"].server_address[0] == "127.0.0.1"
+
+
+class _FiniteCapture:
+    def __init__(self, frames):
+        self._frames = list(frames)
+
+    def isOpened(self):
+        return True
+
+    def read(self):
+        if self._frames:
+            return True, self._frames.pop(0)
+        return False, None
+
+    def release(self):
+        pass
+
+
+def _run_read_loop(loop_on_end):
+    app = DemoApp(detector=_fixed_detector([], [], []), conf=0.25)
+    opens = []
+    statuses = []
+    orig_set_status = app.set_status
+
+    def recording(status):
+        statuses.append(status)
+        orig_set_status(status)
+
+    app.set_status = recording
+
+    def factory():
+        opens.append(1)
+        return _FiniteCapture([_marked(1), _marked(2)])
+
+    thread = threading.Thread(
+        target=lambda: read_loop(app, factory, loop_on_end=loop_on_end, reopen_delay_s=0.05),
+        daemon=True,
+    )
+    thread.start()
+    return app, opens, statuses, thread
+
+
+def test_read_loop_repeats_when_loop_on_end() -> None:  # b
+    app, opens, statuses, thread = _run_read_loop(loop_on_end=True)
+    try:
+        assert _wait_until(lambda: len(opens) >= 3)
+        assert app.frame_hub.seq >= 4
+        assert "camera_lost" not in statuses
+    finally:
+        app.close()
+        thread.join(timeout=TIMEOUT_S)
+
+    app, opens, statuses, thread = _run_read_loop(loop_on_end=False)
+    try:
+        assert _wait_until(lambda: "camera_lost" in statuses)
+    finally:
+        app.close()
+        thread.join(timeout=TIMEOUT_S)
+
+
+class _FakeClock:
+    def __init__(self, now=100.0):
+        self.now = float(now)
+
+    def __call__(self):
+        return self.now
+
+    def advance(self, seconds):
+        self.now += float(seconds)
+
+
+class _FakeStop:
+    def __init__(self, clock):
+        self.clock = clock
+        self.waits = []
+        self._set = False
+
+    def is_set(self):
+        return self._set
+
+    def set(self):
+        self._set = True
+
+    def wait(self, timeout=None):
+        self.waits.append(float(timeout or 0.0))
+        self.clock.advance(timeout or 0.0)
+        return self._set
+
+
+def test_infer_max_fps_waits() -> None:  # c
+    clock = _FakeClock()
+    call_times = []
+
+    class AdvancingDetector:
+        def detect_with_boxes(self, image):
+            call_times.append(clock.now)
+            clock.advance(0.1)
+            return _empty()
+
+    app = DemoApp(detector=AdvancingDetector(), conf=0.25, infer_max_fps=2.0, clock=clock)
+    fake_stop = _FakeStop(clock)
+    app.stop_event = fake_stop
+    app.put_frame(_marked(1))
+    thread = app.start_infer_thread()
+    try:
+        # 最初のコマは即、2 番目は 0.5 秒の間隔が開くまで待つ（実時間で待たない）。
+        assert _wait_until(lambda: len(call_times) >= 1)
+        app.put_frame(_marked(2))
+        assert _wait_until(lambda: len(call_times) >= 2)
+        assert fake_stop.waits, "infer_max_fps の待ちがなかった"
+        assert fake_stop.waits[0] == pytest.approx(0.4, abs=0.05)
+        assert call_times[1] - call_times[0] == pytest.approx(0.5, abs=0.05)
+    finally:
+        fake_stop.set()
+        app.infer_frames.close()
+        thread.join(timeout=TIMEOUT_S)
+
+
+def test_state_age_ms_uses_clock() -> None:  # d
+    clock = _FakeClock()
+    app = DemoApp(detector=_fixed_detector([], [], []), conf=0.25, clock=clock)
+    thread = app.start_infer_thread()
+    try:
+        app.put_frame(_marked(3))
+        assert _wait_until(lambda: app.state_payload()["result"] is not None)
+        clock.advance(1.2)
+        result = app.state_payload()["result"]
+        assert result["age_ms"] == pytest.approx(1200, abs=1)
+    finally:
+        app.close()
+        thread.join(timeout=TIMEOUT_S)
+
+
+def test_serve_conf_reaches_state(monkeypatch) -> None:  # e
+    captured = {}
+
+    class FakeDetector:
+        def __init__(self, model_file, model_sha256, imgsz, conf):
+            self.conf = conf
+
+        def detect_with_boxes(self, image):
+            return _empty()
+
+    orig_make_server = demo2_main.make_server
+
+    def wrapping_make_server(app, web_dir, slides_dir, port=8765):
+        server = orig_make_server(app, web_dir, slides_dir, port=port)
+        captured["app"] = app
+        captured["server"] = server
+        return server
+
+    monkeypatch.setattr(demo2_main, "Detector", FakeDetector)
+    monkeypatch.setattr(demo2_main, "make_server", wrapping_make_server)
+    errors = []
+
+    def run_main():
+        try:
+            demo2_main.main(["--source", "no-such-video.mp4", "--conf", "0.6", "--port", "0"])
+        except BaseException as exc:  # noqa: BLE001 - テスト側で出す
+            errors.append(exc)
+
+    thread = threading.Thread(target=run_main, daemon=True)
+    thread.start()
+    try:
+        assert _wait_until(lambda: "server" in captured)
+        port = captured["server"].server_address[1]
+
+        def conf_of_state():
+            try:
+                _, _, body = _get(port, "/api/state")
+                return json.loads(body).get("conf")
+            except Exception:
+                return None
+
+        assert _wait_until(lambda: conf_of_state() == pytest.approx(0.6))
+    finally:
+        if "app" in captured:
+            captured["app"].stop_event.set()
+        thread.join(timeout=TIMEOUT_S)
+    assert not errors, errors
+
+
+def test_usb_factory_uses_dshow_on_windows(monkeypatch) -> None:  # f
+    calls = []
+
+    class FakeCapture:
+        def set(self, *args):
+            return True
+
+        def get(self, *args):
+            return 0.0
+
+        def release(self):
+            pass
+
+        def isOpened(self):
+            return True
+
+    def fake_video_capture(*args):
+        calls.append(args)
+        return FakeCapture()
+
+    import cv2 as cv2_module
+
+    monkeypatch.setattr(cv2_module, "VideoCapture", fake_video_capture)
+    factory = demo2_main._usb_factory(0, (1280, 720), 30.0)
+
+    monkeypatch.setattr(demo2_main.sys, "platform", "win32")
+    factory()
+    assert calls[-1] == (0, cv2_module.CAP_DSHOW)
+
+    monkeypatch.setattr(demo2_main.sys, "platform", "linux")
+    factory()
+    assert calls[-1] == (0,)
