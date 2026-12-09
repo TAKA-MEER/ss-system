@@ -135,6 +135,22 @@
 
 パラメータは新しく作らない。既定値は §5 の `model_file`・`model_sha256`・`detect_imgsz`・`detect_conf` を `locator.yaml` から読む。
 
+### 6.1 展示用の版（demo_v2。[-demo2.md](DetailedDesign-demo2.md)。案）
+
+ROS 2 を読み込まない。ホストの Python で `python -m ss_locator.demo2` として動かす。
+
+| 名前 | 種類 | 中身 |
+| --- | --- | --- |
+| `ss_locator/demo2/` | パッケージ | `__main__.py`（`main`）・`core.py`（純関数）・`server.py`（HTTP とスレッド）・`web/`（`index.html`・`app.js`・`style.css`） |
+| `to_source_norm`・`make_result`・`load_slides`・`resolve_media`・`browser_command` | 関数（`core.py`） | [-demo2.md](DetailedDesign-demo2.md) §2 |
+| `FrameHub` | クラス（`server.py`） | 最新の JPEG と通し番号を持ち、新しいコマを待つ相手を起こす |
+| `/`・`/stream.mjpg`・`/api/state`・`/api/slides`・`/slides/<name>` | HTTP のパス | [-demo2.md](DetailedDesign-demo2.md) §3 |
+| `--source`・`--conf`・`--model`・`--slides`・`--port`・`--infer-max-fps`・`--threads`・`--cam-size`・`--cam-fps`・`--jpeg-quality`・`--kiosk` | 引数 | [-demo2.md](DetailedDesign-demo2.md) §6.1 |
+| `demo2/slides/`（`slides.yaml`） | リポジトリ直下のフォルダ | スライドの中身（[-demo2.md](DetailedDesign-demo2.md) §4） |
+| `demo2/requirements.txt`・`.venv-demo2/` | ファイル・ホストの venv | [-demo2.md](DetailedDesign-demo2.md) §6.3。venv は gitignore |
+| `scripts/demo2.sh`・`scripts/demo2.ps1` | 起動スクリプト | 同上。`--setup`（PowerShell は `-Setup`）だけはスクリプトのもの |
+| `tests/test_demo2_core.py`・`tests/test_demo2_server.py` | 試験 | `WP-DEMO-04` |
+
 ## 7. hve-system の昇降部とつなぐ（[-hve.md](DetailedDesign-hve.md)。案）
 
 相手側の名前（`hello`・`goto`・`release`・`state` のフィールド・止めた理由）は hve の文書が正（§1）。ここには本システムの側の名前だけ載せる。

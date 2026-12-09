@@ -37,6 +37,7 @@
 | `WP-SCAN-02` | 走査の段を実際の見下ろしで決める・依頼の途中の経過をログに出す | `WP-SCAN-01` | 済み（2026-12-02 マージ） |
 | `WP-LOC-05` | 口の版 4（拾った吊り金具の一覧 `lugs`） | `WP-SCAN-02` | 済み（2026-12-02 マージ） |
 | `WP-LOC-06` | 依頼の処理中も状態を周期どおり出す（状態は専用のスレッド・検出は子プロセス） | `WP-LOC-05` | できる |
+| `WP-DEMO-04` | 展示用の金具認識の表示（demo_v2。ホストの Python・ブラウザの全画面・スライド） | `WP-DEMO-03` | できる |
 
 先行試作は `../../lifting-lug-pose` の `9265d2d`。**試作のリポジトリは読むだけで、書き換えない。**
 
@@ -430,6 +431,46 @@ scripts/demo.sh --source <金具の写っていない画像フォルダ> --headl
 | `test_run_demo_reports_rates` | 偽の時計（推定のたびに 0.25 秒進む）と、推定のたびに入力へ 3 コマ足す偽の検出器で、十分回したあとの結果の `fps` が 4.0（±0.5）、`in_fps` が 12.0（±1） |
 | `test_run_demo_reports_src_size` | 640×480 のコマで `src_size` が (640, 480)、左上の行に `src: 640x480` がある（`draw_lugs` に渡った `info` で確かめる） |
 | `test_folder_has_no_input_rate` | フォルダの入力で `in_fps` が `None`、左上の行が `in fps: -` |
+
+## `WP-DEMO-04` 展示用の金具認識の表示（demo_v2）
+
+**読む節**: [-demo2.md](DetailedDesign-demo2.md) 全部、[-demo.md](DetailedDesign-demo.md) §2（使い回す純関数）、[-names.md](DetailedDesign-names.md) §6・§6.1。
+
+| やること | 中身 |
+| --- | --- |
+| 純関数 | `ss_locator/demo2/core.py`（[-demo2.md](DetailedDesign-demo2.md) §2） |
+| サーバとつなぐ層 | `ss_locator/demo2/server.py`・`__main__.py`・`__init__.py`（§1・§3・§6.1）。**ROS 2 を読み込まない** |
+| 画面 | `ss_locator/demo2/web/`（§5）。**外から何も読み込まない**（CDN・Web フォントを使わない） |
+| 起動 | `scripts/demo2.sh`（実行権限）・`scripts/demo2.ps1`・`demo2/requirements.txt`（§6.3）。`.gitignore` に `.venv-demo2/` |
+| スライドの置き場 | `demo2/slides/slides.yaml` は**文だけのスライド 1 枚の見本**にする（中身は実装管理担当が入れる） |
+| 試験 | `tests/test_demo2_core.py`・`tests/test_demo2_server.py`（下の表）。偽の検出器とメモリの中のコマ。**学習済みモデルを使わない。時間に頼る試験を作らない**（待つのは「条件が満たされるまで、上限つきで」だけ） |
+
+**受け入れ条件**:
+
+```bash
+docker run --rm -v "$PWD":/ws ss-system:dev bash scripts/test.sh     # 0 で終わる（今までの試験も通る）
+bash -n scripts/demo2.sh
+# 実装管理担当がホストで（モデルを置いて。Windows は試作の venv、Linux は scripts/demo2.sh --setup）:
+#   python -m ss_locator.demo2 --source <動画> を起こし、ブラウザで映像が滑らかに動き、枠が重なり、スライドが送られること
+#   curl -s 127.0.0.1:8765/api/state で video_fps が入力の速さに近く、infer_fps がそれより小さいこと
+```
+
+| 試験 | 確かめること |
+| --- | --- |
+| `test_to_source_norm_roundtrip` | 640×480 のコマを `fit_to_canvas` した上の点を戻すと元のコマの割合に一致（±0.002）。1920×1080・縦長も |
+| `test_make_result_is_json` | `json.dumps` が通る（numpy の型が残らない）。金具 0 個で `lugs` が空 |
+| `test_load_slides_skips_bad` | 無いファイル・知らない拡張子・`../x.jpg`・絶対パスは飛ばして `warnings` に出る。`seconds` の既定（画像は `interval_s`、動画は `None`）。`slides.yaml` が無い・壊れているときは空の一覧と理由 |
+| `test_resolve_media_stays_inside` | `..`・絶対パス・区切りの混じった名前・知らない拡張子は `None` |
+| `test_browser_command` | Windows で `msedge` があれば `--kiosk` と URL が入る。Linux で `chromium` だけあれば `--app=<url>`。何も無ければ `None` |
+| `test_video_gets_every_frame` | **認識が遅くても（偽の検出器が呼ばれるたびに入力へ 3 コマ足す）、`FrameHub` の通し番号は入力のコマ数だけ進み、検出器の呼ばれた数はそれより少ない** |
+| `test_infer_takes_newest` | 偽の検出器が受け取ったコマが、そのときの最新のコマ |
+| `test_result_in_source_coords` | 640×480 のコマに、偽の検出器がキャンバスの決まった点を返すと、`/api/state` の `kpts` が元のコマの割合 |
+| `test_http_state_and_slides` | `port=0` で立てて `/api/state`（鍵が §3 のとおり）・`/api/slides`・`/`（HTML）が 200。`POST` は 405 |
+| `test_http_slides_no_escape` | `/slides/../<外のファイル>`（`%2e%2e` も）は 404。`Range: bytes=10-19` で 206・10 バイト・`Content-Range` が合う |
+| `test_http_stream_sends_jpeg` | `/stream.mjpg` の最初の部分に境界と JPEG の先頭（`FF D8`）がある |
+| `test_conf_reaches_detector` | `main` に `--conf 0.6` で `Detector` の `conf` が 0.6。渡さないと `locator.yaml` の `detect_conf` |
+| `test_no_ros_import` | 別のプロセスで `import ss_locator.demo2.server` したあと、`rclpy`・`ament_index_python` が `sys.modules` に無い |
+| `test_writes_no_files` | 作業場所を一時ディレクトリにして、動画の入力で数コマ回しても新しいファイルができない |
 
 ## `WP-TEST-01` 依頼を手で試す道具
 
