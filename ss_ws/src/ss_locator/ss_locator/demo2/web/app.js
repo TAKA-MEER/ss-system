@@ -98,9 +98,11 @@ function drawOverlay() {
     ctx.strokeStyle = BOX_COLOR;
     ctx.strokeRect(x1, y1, Math.max(0, x2 - x1), Math.max(0, y2 - y1));
 
-    ctx.font = 'bold 30px sans-serif';
-    ctx.fillStyle = BOX_COLOR;
-    ctx.fillText(String(Math.round((lug.conf || 0) * 100)) + '%', x1, Math.max(34, y1 - 10));
+    if (x2 - x1 >= 18) {
+      ctx.font = 'bold 20px sans-serif';
+      ctx.fillStyle = BOX_COLOR;
+      ctx.fillText(String(Math.round((lug.conf || 0) * 100)) + '%', x1, Math.max(24, y1 - 8));
+    }
 
     const pts = (lug.kpts || []).map((p) => [rect.x + p[0] * rect.w, rect.y + p[1] * rect.h]);
     if (pts.length >= 4) {

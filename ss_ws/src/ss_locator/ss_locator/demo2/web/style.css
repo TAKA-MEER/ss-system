@@ -10,7 +10,7 @@
   --blue: #1e90ff;
 }
 * { box-sizing: border-box; }
-html, body { height: 100%; }
+html, body { height: 100vh; height: 100dvh; }
 body {
   margin: 0;
   background: var(--bg);
@@ -55,10 +55,21 @@ main {
   padding: 22px 28px;
   min-height: 0;
 }
-.left { display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; }
+.left {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto auto auto;
+  gap: 16px;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
 .stage {
   position: relative;
   aspect-ratio: 16 / 9;
+  height: 100%;
+  max-width: 100%;
+  justify-self: center;
+  min-height: 0;
   background: #000;
   border-radius: 14px;
   overflow: hidden;
@@ -105,9 +116,13 @@ main {
   gap: 16px;
   overflow: hidden;
   min-width: 0;
+  min-height: 0;
+  height: 100%;
 }
 .slide-media {
   aspect-ratio: 16 / 9;
+  width: 100%;
+  max-height: 50%;
   background: #000;
   border-radius: 10px;
   overflow: hidden;
