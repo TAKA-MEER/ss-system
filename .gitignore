@@ -14,6 +14,7 @@ __pycache__/
 htmlcov/
 .venv/
 venv/
+.venv-demo2/
 
 # Node（画面を作る場合）
 node_modules/

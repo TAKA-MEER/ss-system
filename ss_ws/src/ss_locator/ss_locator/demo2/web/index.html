@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI が配電盤の吊り金具を見つける</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1>AI が配電盤の吊り金具を見つける</h1>
+    <p class="subtitle">カメラの映像から、吊り金具（吊りボルト）をリアルタイムで認識しています。</p>
+  </div>
+  <div id="liveBadge" class="live"><span class="dot"></span><span class="live-text">起動中</span></div>
+</header>
+<main>
+  <section class="left">
+    <div id="stageWrap" class="stage">
+      <img id="videoImg" alt="カメラの映像" src="/stream.mjpg">
+      <canvas id="overlay"></canvas>
+      <div id="camLost" class="cam-lost" hidden>カメラを接続しています…</div>
+    </div>
+    <div class="cards">
+      <div class="card"><div class="label">見つけた金具</div><div class="value"><span id="cardCount">—</span> <span class="unit">個</span></div></div>
+      <div class="card"><div class="label">1 回の認識にかかった時間</div><div class="value"><span id="cardInferMs">—</span> <span class="unit">ms</span></div></div>
+      <div class="card"><div class="label">認識の速さ</div><div class="value"><span id="cardInferFps">—</span> <span class="unit">回/秒</span></div></div>
+      <div class="card"><div class="label">映像の速さ</div><div class="value"><span id="cardVideoFps">—</span> <span class="unit">fps</span></div></div>
+    </div>
+    <p class="guide">カメラを手に取って、吊りボルトを映してみてください。</p>
+    <div class="legend">
+      <span class="item"><span class="swatch box"></span>金具の枠</span>
+      <span class="item"><span class="swatch root"></span>根元</span>
+      <span class="item"><span class="swatch ring"></span>リングの中心</span>
+      <span class="item"><span class="swatch end"></span>リングの両端</span>
+    </div>
+  </section>
+  <aside class="right">
+    <div id="slidesMedia" class="slide-media"></div>
+    <h2 id="slideTitle"></h2>
+    <p id="slideText" class="slide-text"></p>
+    <p id="slideCounter" class="slide-counter"></p>
+    <div id="slidesEmpty" class="slides-empty" hidden>
+      <p class="big-title">吊り金具の認識中</p>
+      <div class="legend big">
+        <span class="item"><span class="swatch box"></span>金具の枠</span>
+        <span class="item"><span class="swatch root"></span>根元</span>
+        <span class="item"><span class="swatch ring"></span>リングの中心</span>
+        <span class="item"><span class="swatch end"></span>リングの両端</span>
+      </div>
+    </div>
+  </aside>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>
