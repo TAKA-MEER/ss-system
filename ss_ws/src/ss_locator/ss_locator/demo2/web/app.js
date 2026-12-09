@@ -96,6 +96,7 @@ function drawOverlay() {
     const x2 = rect.x + lug.box[2] * rect.w;
     const y2 = rect.y + lug.box[3] * rect.h;
     ctx.strokeStyle = BOX_COLOR;
+    ctx.lineWidth = 3;
     ctx.strokeRect(x1, y1, Math.max(0, x2 - x1), Math.max(0, y2 - y1));
 
     if (x2 - x1 >= 18) {
@@ -114,12 +115,13 @@ function drawOverlay() {
       ctx.stroke();
       ctx.lineWidth = 4;
     }
+    const r = Math.min(7, Math.max(2.5, (x2 - x1) * 0.12));
     pts.forEach((p, i) => {
       ctx.beginPath();
-      ctx.arc(p[0], p[1], 7, 0, Math.PI * 2);
+      ctx.arc(p[0], p[1], r, 0, Math.PI * 2);
       ctx.fillStyle = KPT_COLORS[i] || '#ffffff';
       ctx.fill();
-      ctx.lineWidth = 2;
+      ctx.lineWidth = r < 4 ? 1 : 2;
       ctx.strokeStyle = '#ffffff';
       ctx.stroke();
     });
