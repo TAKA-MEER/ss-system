@@ -354,6 +354,13 @@ def test_no_ros_import() -> None:
     assert proc.stdout.strip().endswith("OK"), proc.stdout
 
 
+def test_demo2_ps1_has_utf8_bom() -> None:
+    # Windows PowerShell 5.1 は BOM なし UTF-8 を cp932 と読むため BOM が要る。
+    repo = Path(__file__).resolve().parents[4]
+    data = (repo / "scripts" / "demo2.ps1").read_bytes()
+    assert data[:3] == b"\xef\xbb\xbf"
+
+
 def test_writes_no_files(tmp_path, monkeypatch) -> None:
     work = tmp_path / "work"
     work.mkdir()

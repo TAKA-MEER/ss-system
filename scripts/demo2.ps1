@@ -1,4 +1,4 @@
-# 展示用 demo_v2 の PowerShell 起動スクリプト (DetailedDesign-demo2.md §6.3)。
+﻿# 展示用 demo_v2 の PowerShell 起動スクリプト (DetailedDesign-demo2.md §6.3)。
 param(
     [switch]$Setup,
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest
@@ -10,16 +10,25 @@ $VenvPython = Join-Path $VenvDir "Scripts\python.exe"
 $ModelFile = Join-Path $RepoRoot "model\lug_v3_s.pt"
 $Requirements = Join-Path $RepoRoot "demo2\requirements.txt"
 
+function Invoke-Checked {
+    param([scriptblock]$Cmd, [string]$What)
+    & $Cmd
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "$What が失敗しました (exit code $LASTEXITCODE)"
+        exit $LASTEXITCODE
+    }
+}
+
 if ($Setup) {
     if (-not (Test-Path $VenvPython)) {
-        py -m venv $VenvDir
+        Invoke-Checked { py -m venv $VenvDir } "venv の作成"
         if (-not (Test-Path $VenvPython)) {
-            python -m venv $VenvDir
+            Invoke-Checked { python -m venv $VenvDir } "venv の作成"
         }
     }
-    & $VenvPython -m pip install --upgrade pip
-    & $VenvPython -m pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
-    & $VenvPython -m pip install -r $Requirements
+    Invoke-Checked { & $VenvPython -m pip install --upgrade pip } "pip の更新"
+    Invoke-Checked { & $VenvPython -m pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision } "torch のインストール"
+    Invoke-Checked { & $VenvPython -m pip install -r $Requirements } "依存関係のインストール"
     Write-Host "セットアップが終わりました: $VenvDir"
     exit 0
 }
