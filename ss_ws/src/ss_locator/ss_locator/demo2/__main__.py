@@ -32,8 +32,19 @@ def _repo_root() -> Path:
 
 
 def _locator_yaml() -> Path:
-    # demo2/ の親は inner の ss_locator、その親（src/ss_locator）に config がある。
-    return Path(__file__).resolve().parent.parent.parent / "config" / "locator.yaml"
+    # ソース配置（src/ss_locator/config）と colcon の install 配置
+    # （share/ss_locator/config）の両方から見つける。
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        for candidate in (
+            parent / "config" / "locator.yaml",
+            parent / "share" / "ss_locator" / "config" / "locator.yaml",
+            parent / "ss_ws" / "src" / "ss_locator" / "config" / "locator.yaml",
+        ):
+            if candidate.is_file():
+                return candidate
+    # 見つからなければ、ソース配置の相対位置を返す（エラーは呼ぶ側で出す）。
+    return here.parent.parent.parent / "config" / "locator.yaml"
 
 
 def load_defaults(yaml_path=None) -> dict:
