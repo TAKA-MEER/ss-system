@@ -298,7 +298,7 @@ def test_node_result_lugs():
             assert lug.views >= 1
             assert lug.ring_yaw_known is True
             assert 0.0 <= lug.ring_yaw_rad < math.pi
-            assert 0.0 < lug.ring_yaw_std_deg <= 60.0
+            assert lug.ring_yaw_std_deg >= 8.0
         # 本番の _make_result の経路: SendResult.lugs と欄ごとに一致する
         from types import SimpleNamespace
         lug = _lug_dict()
