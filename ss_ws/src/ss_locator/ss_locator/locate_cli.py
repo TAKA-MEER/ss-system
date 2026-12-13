@@ -121,6 +121,9 @@ def _lug_to_dict(lug):
         "pos_std_m": lug.pos_std_m,
         "confidence": lug.confidence,
         "views": int(lug.views),
+        "ring_yaw_rad": lug.ring_yaw_rad,
+        "ring_yaw_known": bool(lug.ring_yaw_known),
+        "ring_yaw_std_deg": lug.ring_yaw_std_deg,
     }
 
 

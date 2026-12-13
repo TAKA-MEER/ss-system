@@ -435,6 +435,23 @@ def count_lugs_in_range(lugs, azimuth_from_rad, azimuth_span_rad, max_distance_m
     )
 
 
+def _ring_yaw(lug):
+    """金具の `axis`（度・180° 周期）→ (ring_yaw_rad, ring_yaw_known, ring_yaw_std_deg)。
+
+    `axis` が無い・有限でない（または標準偏差が有限でない）金具は、向きを読めなかった
+    ものとして known=False・0・90 を返す（黙って 0 を「読めた」にしない）。
+    """
+    axis = lug.get("axis")
+    s_axis = lug.get("s_axis")
+    if axis is None or s_axis is None:
+        return 0.0, False, 90.0
+    axis = float(axis)
+    s_axis = float(s_axis)
+    if not (math.isfinite(axis) and math.isfinite(s_axis)):
+        return 0.0, False, 90.0
+    return math.radians(axis % 180.0), True, s_axis
+
+
 def make_lug_points(lugs, azimuth_from_rad, azimuth_span_rad, max_distance_m, top_height_m):
     """`fuse` の金具 → 返す金具の dict の並び（範囲の中だけ・`confidence` の高い順）。"""
     points = []
@@ -442,6 +459,7 @@ def make_lug_points(lugs, azimuth_from_rad, azimuth_span_rad, max_distance_m, to
         if not _lug_in_range(lug, azimuth_from_rad, azimuth_span_rad, max_distance_m):
             continue
         p = np.asarray(lug["p"], float)
+        ring_yaw_rad, ring_yaw_known, ring_yaw_std_deg = _ring_yaw(lug)
         points.append(
             {
                 "x_m": float(p[0]),
@@ -451,6 +469,9 @@ def make_lug_points(lugs, azimuth_from_rad, azimuth_span_rad, max_distance_m, to
                 "pos_std_m": float(lug["s_pos"]),
                 "confidence": float(lug["conf"]),
                 "views": int(lug["n_views"]),
+                "ring_yaw_rad": ring_yaw_rad,
+                "ring_yaw_known": ring_yaw_known,
+                "ring_yaw_std_deg": ring_yaw_std_deg,
             }
         )
     points.sort(key=lambda point: -point["confidence"])

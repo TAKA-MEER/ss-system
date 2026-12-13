@@ -5,3 +5,6 @@ bool height_measured
 float32 pos_std_m
 float32 confidence
 int32 views
+float64 ring_yaw_rad
+bool ring_yaw_known
+float32 ring_yaw_std_deg

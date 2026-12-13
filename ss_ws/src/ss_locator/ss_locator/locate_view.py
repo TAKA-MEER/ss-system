@@ -14,7 +14,7 @@ import cv2
 import numpy as np
 
 # この道具が知っている口の版（-tester.md §3 の 3）
-INTERFACE_VERSION = "4"
+INTERFACE_VERSION = "5"
 
 DEFAULT_MAX_DISTANCE_M = 5.0
 IMAGE_SIZE = 800
