@@ -12,6 +12,10 @@ from .scan_plan import normalize
 
 TAU = 2.0 * math.pi
 
+# リング面の向きの標準偏差の下限 [°]。読めた金具の申告は hypot(s_axis, この値)。
+# 撮影どうしの誤差は独立でないので、枚数でまとめても下限は縮めない（WP-LOC-08）。
+RING_YAW_FLOOR_DEG = 8.0
+
 
 def _in_range(azimuth, azimuth_from_rad, azimuth_span_rad):
     """方位角が、開始から反時計回りに幅の分の範囲に入るか。幅 2π 以上は全周。"""
@@ -449,7 +453,7 @@ def _ring_yaw(lug):
     s_axis = float(s_axis)
     if not (math.isfinite(axis) and math.isfinite(s_axis)):
         return 0.0, False, 90.0
-    return math.radians(axis % 180.0), True, s_axis
+    return math.radians(axis % 180.0), True, math.hypot(s_axis, RING_YAW_FLOOR_DEG)
 
 
 def make_lug_points(lugs, azimuth_from_rad, azimuth_span_rad, max_distance_m, top_height_m):
