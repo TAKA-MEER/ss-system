@@ -492,11 +492,23 @@ def test_make_lug_points_ring_yaw():
     for lug in got:
         assert 0.0 <= lug["ring_yaw_rad"] < math.pi
         assert lug["ring_yaw_known"] is True
-    # 標準偏差は金具ごとの s_axis（固定値でない）
-    assert by_x[2.0]["ring_yaw_std_deg"] == pytest.approx(2.5)
-    assert by_x[2.5]["ring_yaw_std_deg"] == pytest.approx(3.5)
-    assert by_x[3.0]["ring_yaw_std_deg"] == pytest.approx(4.5)
-    assert by_x[3.5]["ring_yaw_std_deg"] == pytest.approx(1.5)
+    # 標準偏差は hypot(s_axis, 8°)（下限 8°。固定値でない）
+    assert by_x[2.0]["ring_yaw_std_deg"] == pytest.approx(8.381527307120106)
+    assert by_x[2.5]["ring_yaw_std_deg"] == pytest.approx(8.73212459828649)
+    assert by_x[3.0]["ring_yaw_std_deg"] == pytest.approx(9.17877987534291)
+    assert by_x[3.5]["ring_yaw_std_deg"] == pytest.approx(8.139410298049853)
+
+
+def test_make_lug_points_ring_yaw_floor():
+    lugs = [_lug_with_axis(0.0, s_axis=0.5, x=2.0),
+            _lug_with_axis(0.0, s_axis=2.0, x=2.5),
+            _lug_with_axis(0.0, s_axis=15.0, x=3.0)]
+    got = P.make_lug_points(lugs, 0.0, 2 * math.pi, 5.0, 2.35)
+    by_x = {g["x_m"]: g for g in got}
+    assert by_x[2.0]["ring_yaw_std_deg"] == pytest.approx(8.0156097709407)
+    assert by_x[2.0]["ring_yaw_std_deg"] >= 8.0
+    assert by_x[2.5]["ring_yaw_std_deg"] == pytest.approx(8.246211251235321)
+    assert by_x[3.0]["ring_yaw_std_deg"] == pytest.approx(17.0)
 
 
 @pytest.mark.parametrize("axis", [None, float("nan"), float("inf"), float("-inf")])

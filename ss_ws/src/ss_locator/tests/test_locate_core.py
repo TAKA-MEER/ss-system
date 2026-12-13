@@ -573,6 +573,8 @@ def test_core_lug_ring_yaw():
                       key=lambda lug: math.hypot(lug["x_m"] - px, lug["y_m"] - py))
         assert math.hypot(nearest["x_m"] - px, nearest["y_m"] - py) < 0.02
         assert nearest["ring_yaw_known"] is True
+        # 融合後の s_axis は 2.0（2 view）→ 1.414…。下限 8° と hypot で 8.124…
+        assert nearest["ring_yaw_std_deg"] == pytest.approx(8.12403840463596)
         diff_deg = abs((math.degrees(nearest["ring_yaw_rad"]) - axis + 90.0) % 180.0 - 90.0)
         assert diff_deg < 1.0, f"p=({px},{py}) axis={axis}: ring_yaw={nearest['ring_yaw_rad']}"
         assert 0.0 <= nearest["ring_yaw_rad"] < math.pi
