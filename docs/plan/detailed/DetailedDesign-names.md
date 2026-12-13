@@ -220,7 +220,15 @@ ROS 2 を読み込まない。ホストの Python で `python -m ss_locator.demo
 | `LocatePanels` の結果の `lugs` | `ss_msgs` の型（結果の最後のフィールド） | `LugPoint[]` |
 | `SendResult.lugs` | `locate_core.py`（最後のフィールド。既定は空のタプル） | 返す金具の dict（`x_m`・`y_m`・`ring_height_m`・`height_measured`・`pos_std_m`・`confidence`・`views`）の並び |
 | `panels.make_lug_points` | 関数 | `fuse` の金具・範囲・天面の高さ → 上の dict の並び（範囲の中だけ・`confidence` の高い順） |
-| `INTERFACE_VERSION` | `locator_node.py`・`locate_view.py` | `"4"` |
+| `INTERFACE_VERSION` | `locator_node.py`・`locate_view.py` | `"4"`（版 5 で `"5"`。§9c） |
+
+## 9c. 口の版 5 で足す名前（`WP-LOC-07`。[-locate.md](DetailedDesign-locate.md) §2.5）
+
+| 名前 | 種類 | 中身 |
+| --- | --- | --- |
+| `LugPoint.ring_yaw_rad`・`ring_yaw_known`・`ring_yaw_std_deg` | `ss_msgs` の型（`LugPoint` の最後に、この順） | リング面の向き・読めたか・向きの標準偏差 |
+| 金具の dict の鍵 | `panels.make_lug_points`・`SendResult.lugs` | 上と同じ名前の 3 つを足す |
+| `INTERFACE_VERSION` | `locator_node.py`・`locate_view.py` | `"5"` |
 
 ## 10. hve-system のカメラモジュールとつなぐ（[-hve.md](DetailedDesign-hve.md) §7。2026-11-17 実装済み）
 

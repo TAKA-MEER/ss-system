@@ -37,6 +37,7 @@
 | `WP-SCAN-02` | 走査の段を実際の見下ろしで決める・依頼の途中の経過をログに出す | `WP-SCAN-01` | 済み（2026-12-02 マージ） |
 | `WP-LOC-05` | 口の版 4（拾った吊り金具の一覧 `lugs`） | `WP-SCAN-02` | 済み（2026-12-02 マージ） |
 | `WP-LOC-06` | 依頼の処理中も状態を周期どおり出す（状態は専用のスレッド・検出は子プロセス） | `WP-LOC-05` | できる |
+| `WP-LOC-07` | 口の版 5（拾った吊り金具ごとのリング面の向き） | `WP-LOC-05` | できる |
 | `WP-DEMO-04` | 展示用の金具認識の表示（demo_v2。ホストの Python・ブラウザの全画面・スライド） | `WP-DEMO-03` | できる |
 
 先行試作は `../../lifting-lug-pose` の `9265d2d`。**試作のリポジトリは読むだけで、書き換えない。**
@@ -630,6 +631,33 @@ docker run --rm -v "$PWD":/ws ss-system:dev bash scripts/test.sh          # 0 �
 **受け入れ条件**: `docker run --rm -v "$PWD":/ws ss-system:dev bash scripts/test.sh` が 0 で終わる。
 
 **変異チェック（実装管理担当が自分で回す）**: (1) 外す処理を呼ばない、(2) 格子の頭打ちを外す、(3) 道具が `--reject-m` を渡さない（既定と違う値で縛る）、のそれぞれで試験が落ちること。
+
+## `WP-LOC-07` 口の版 5（金具ごとのリング面の向き）
+
+**状態: 2026-12-13 案。fk-system の依頼（fk のユーザー決定。fk `feat/panel-5pt` の `9185469` の Spec-open §1.2）。期限つきの例外のもとで実装管理担当が受けた。**fk は別の場所から見た同じ金具を位置（0.08 m 以内）でまとめていて、継ぎ目をはさむ 2 個（50 mm 離れ）を 1 つにしてしまう。向きの差でも見分けるために使う。**マージしたらコミットを fk-system に知らせる。**`WP-LOC-06` とは独立（どちらも `locator_node.py` を触るので、後に入れる方が合わせる）。
+
+**読む節**: [-locate.md](DetailedDesign-locate.md) §2.5（版 5 の 3 行）・§4 の `interface_version`、[-names.md](DetailedDesign-names.md) §9c、`assemble.py`（`lift`・`fuse`・`_update` の `axis`・`s_axis`）。
+
+| やること | 中身 |
+| --- | --- |
+| 型 | `ss_msgs/msg/LugPoint.msg` の**最後**に `float64 ring_yaw_rad`・`bool ring_yaw_known`・`float32 ring_yaw_std_deg`（この順） |
+| `panels.py` | `make_lug_points` の dict に `ring_yaw_rad = radians(axis % 180)`（`[0, π)`）・`ring_yaw_known = True`・`ring_yaw_std_deg = s_axis`。**`axis` が無い・有限でない金具は `ring_yaw_known = False`・`ring_yaw_rad = 0`・`ring_yaw_std_deg = 90`**（今の `lift` では起きないが、黙って 0 を「読めた」にしない） |
+| `locator_node.py` | `INTERFACE_VERSION = "5"`。`_make_result` で 3 つを詰める。**dict に鍵が無ければ例外**（版 4 と同じ） |
+| `locate_view.py`・`locate_cli.py` | `INTERFACE_VERSION = "5"`。記録の `lugs` に 3 つ（丸めない）。図・表は変えなくてよい |
+| 変えないもの | `assemble.py`（`lift`・`fuse`・組分け）・盤の一覧・範囲の決まり・並び順 |
+
+| 試験 | 確かめること |
+| --- | --- |
+| `test_make_lug_points_ring_yaw` | `axis` 170° → `ring_yaw_rad` ≈ radians(170)、`axis` -10°（など周期の外）→ `[0, π)` に入る。`ring_yaw_std_deg` が `s_axis`・`ring_yaw_known` true |
+| `test_make_lug_points_ring_yaw_unknown` | `axis` が None・NaN の金具 → known false・0・90 |
+| `test_core_lug_ring_yaw` | `_run_obs_core`（`test_core_result_has_lugs` と同じ観測の注入）で、**継ぎ目をはさむ 2 個（50 mm 離れ、`s_pos` 0.01。幅 600 mm と 1000 mm の盤の中心を向く `axis`）**を 2 枚で拾う場面を回し、`SendResult.lugs` の 2 個が別々に出て、各 `ring_yaw_rad` が注入した向きと 180° 周期で 1° 以内・2 個の差が 30° 以上 |
+| `test_lift_ring_yaw` | 既知のカメラ（`test_assemble` の作り方）で、天面の高さ＋`RING_DZ` の水平面に置いたリングの両端を画素に投影して `lift` に通すと、`axis` が置いた向きと 180° 周期で 1° 以内（**画像からの向きが本当に出ている**ことを縛る。今の試験に同じものがあればそれでよい） |
+| `test_node_result_lugs` | ノードの結果の 3 欄が `SendResult.lugs` と一致する（**本番の `_make_result` の経路**。版 4 の試験を広げる） |
+| `test_node_result_missing_lug_key` | 3 つのどれかが欠けた dict で例外 |
+| `test_msgs`・版の試験 | `LugPoint` の欄と型・`"5"`（`"4"` を前提にした試験は直し、**直したものを報告に列挙する**） |
+| `test_cli_json_has_lugs` | 記録の `lugs` に 3 つ |
+
+**変異チェック（実装管理担当が自分で回す）**: (1) `_make_result` で `ring_yaw_rad` を詰めない（**本番の経路**）、(2) `make_lug_points` で周期を畳まない（`% 180` を外す）、(3) `ring_yaw_std_deg` に固定値を入れる、(4) 読めない金具を known true にする、(5) ノードの版を `"4"` のままにする、のそれぞれで試験が落ちること。
 
 ## `WP-LOC-06` 依頼の処理中も状態を周期どおり出す
 
