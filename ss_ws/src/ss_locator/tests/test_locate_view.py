@@ -133,8 +133,8 @@ def test_cleanup_wait_limit_s():
 def test_format_cleanup_and_status():
     c = lv.format_cleanup({"reason": "completed", "lift_restored": True})
     assert "completed" in c and "True" in c
-    s = lv.format_status({"interface_version": "4", "phase": "IDLE", "last_reject_reason": ""})
-    assert "4" in s and "IDLE" in s
+    s = lv.format_status({"interface_version": "5", "phase": "IDLE", "last_reject_reason": ""})
+    assert "5" in s and "IDLE" in s
 
 
 def lug(x=3.0, y=0.0):

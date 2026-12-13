@@ -238,7 +238,7 @@ def test_node_interface_version():
     try:
         rig.wait_until(lambda: len(rig.statuses) >= 1, 3.0, "status が来ない")
         with rig.lock:
-            assert rig.statuses[-1][1].interface_version == "4"
+            assert rig.statuses[-1][1].interface_version == "5"
     finally:
         rig.close()
 
@@ -280,7 +280,8 @@ def test_node_result_depth_measured():
 
 def _lug_dict():
     return {"x_m": 2.0, "y_m": 0.5, "ring_height_m": 2.3865, "height_measured": False,
-            "pos_std_m": 0.01, "confidence": 0.9, "views": 2}
+            "pos_std_m": 0.01, "confidence": 0.9, "views": 2,
+            "ring_yaw_rad": 2.9, "ring_yaw_known": True, "ring_yaw_std_deg": 3.5}
 
 
 def test_node_result_lugs():
@@ -295,6 +296,9 @@ def test_node_result_lugs():
             assert lug.height_measured is False
             assert lug.ring_height_m == pytest.approx(2.35 + 0.0365)
             assert lug.views >= 1
+            assert lug.ring_yaw_known is True
+            assert 0.0 <= lug.ring_yaw_rad < math.pi
+            assert 0.0 < lug.ring_yaw_std_deg <= 60.0
         # 本番の _make_result の経路: SendResult.lugs と欄ごとに一致する
         from types import SimpleNamespace
         lug = _lug_dict()
@@ -310,16 +314,20 @@ def test_node_result_lugs():
         assert point.pos_std_m == pytest.approx(lug["pos_std_m"])
         assert point.confidence == pytest.approx(lug["confidence"])
         assert point.views == lug["views"]
+        assert point.ring_yaw_rad == pytest.approx(lug["ring_yaw_rad"])
+        assert point.ring_yaw_known is True
+        assert point.ring_yaw_std_deg == pytest.approx(lug["ring_yaw_std_deg"])
     finally:
         rig.close()
 
 
-def test_node_result_missing_lug_key():
+@pytest.mark.parametrize("missing", ["views", "ring_yaw_rad", "ring_yaw_known", "ring_yaw_std_deg"])
+def test_node_result_missing_lug_key(missing):
     rig = Rig()
     try:
         from types import SimpleNamespace
         lug = _lug_dict()
-        del lug["views"]
+        del lug[missing]
         command = SimpleNamespace(reason="completed", panels=[], seen_from=[], seen_span=[],
                                   cleanup_limit_s=1.0, lugs=[lug])
         with pytest.raises(KeyError):
@@ -522,7 +530,7 @@ def test_node_status_period():
         with rig.lock:
             samples = list(rig.statuses)
 
-        assert all(message.interface_version == "4" for _, message in samples)
+        assert all(message.interface_version == "5" for _, message in samples)
         assert samples[-1][1].phase == "IDLE"
 
         times = [stamp for stamp, _ in samples]

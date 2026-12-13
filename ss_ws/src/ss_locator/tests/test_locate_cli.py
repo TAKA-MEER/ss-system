@@ -331,7 +331,7 @@ def test_cli_busy():
 def test_cli_status_only(rig):
     code, lines = run(["--status"])
     assert code == 0
-    assert any("IDLE" in l and "interface_version=4" in l for l in lines)
+    assert any("IDLE" in l and "interface_version=5" in l for l in lines)
     time.sleep(0.3)
     assert rig.idle()
     assert not any("受け付けました" in l for l in lines)
@@ -403,9 +403,13 @@ def test_cli_json_has_lugs(rig, tmp_path):
     lugs = data["result"]["lugs"]
     assert len(lugs) >= 1
     for lug in lugs:
-        assert set(lug) == {"x_m", "y_m", "ring_height_m", "height_measured", "pos_std_m", "confidence", "views"}
+        assert set(lug) == {"x_m", "y_m", "ring_height_m", "height_measured", "pos_std_m", "confidence", "views",
+                            "ring_yaw_rad", "ring_yaw_known", "ring_yaw_std_deg"}
         assert lug["height_measured"] is False
         assert lug["views"] >= 1
+        assert lug["ring_yaw_known"] is True
+        assert 0.0 <= lug["ring_yaw_rad"] < 3.141592653589793
+        assert lug["ring_yaw_std_deg"] > 0.0
 
 
 def test_cli_bad_args():

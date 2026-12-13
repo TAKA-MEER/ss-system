@@ -50,7 +50,7 @@ from .locate_core import (
     Tick,
 )
 
-INTERFACE_VERSION = "4"
+INTERFACE_VERSION = "5"
 
 ACTION_NAME = "/ss/locate/panels"
 CLEANUP_TOPIC = "/ss/locate/cleanup_done"
@@ -702,6 +702,9 @@ class LocatorNode(Node):
             point.pos_std_m = float(lug["pos_std_m"])
             point.confidence = float(lug["confidence"])
             point.views = int(lug["views"])
+            point.ring_yaw_rad = float(lug["ring_yaw_rad"])
+            point.ring_yaw_known = bool(lug["ring_yaw_known"])
+            point.ring_yaw_std_deg = float(lug["ring_yaw_std_deg"])
             result.lugs.append(point)
         return result
 
