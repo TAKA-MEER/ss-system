@@ -229,6 +229,7 @@ ROS 2 を読み込まない。ホストの Python で `python -m ss_locator.demo
 | `LugPoint.ring_yaw_rad`・`ring_yaw_known`・`ring_yaw_std_deg` | `ss_msgs` の型（`LugPoint` の最後に、この順） | リング面の向き・読めたか・向きの標準偏差 |
 | 金具の dict の鍵 | `panels.make_lug_points`・`SendResult.lugs` | 上と同じ名前の 3 つを足す |
 | `INTERFACE_VERSION` | `locator_node.py`・`locate_view.py` | `"5"` |
+| `panels.RING_YAW_FLOOR_DEG` | 定数（`WP-LOC-08`） | 8.0。`ring_yaw_std_deg` の下限（`hypot` で合わせる） |
 
 ## 10. hve-system のカメラモジュールとつなぐ（[-hve.md](DetailedDesign-hve.md) §7。2026-11-17 実装済み）
 

@@ -38,6 +38,7 @@
 | `WP-LOC-05` | 口の版 4（拾った吊り金具の一覧 `lugs`） | `WP-SCAN-02` | 済み（2026-12-02 マージ） |
 | `WP-LOC-06` | 依頼の処理中も状態を周期どおり出す（状態は専用のスレッド・検出は子プロセス） | `WP-LOC-05` | できる |
 | `WP-LOC-07` | 口の版 5（拾った吊り金具ごとのリング面の向き） | `WP-LOC-05` | 済み（2026-12-13 マージ） |
+| `WP-LOC-08` | リング面の向きの標準偏差に下限を持たせる | `WP-LOC-07` | できる |
 | `WP-DEMO-04` | 展示用の金具認識の表示（demo_v2。ホストの Python・ブラウザの全画面・スライド） | `WP-DEMO-03` | できる |
 
 先行試作は `../../lifting-lug-pose` の `9265d2d`。**試作のリポジトリは読むだけで、書き換えない。**
@@ -631,6 +632,26 @@ docker run --rm -v "$PWD":/ws ss-system:dev bash scripts/test.sh          # 0 �
 **受け入れ条件**: `docker run --rm -v "$PWD":/ws ss-system:dev bash scripts/test.sh` が 0 で終わる。
 
 **変異チェック（実装管理担当が自分で回す）**: (1) 外す処理を呼ばない、(2) 格子の頭打ちを外す、(3) 道具が `--reject-m` を渡さない（既定と違う値で縛る）、のそれぞれで試験が落ちること。
+
+## `WP-LOC-08` リング面の向きの標準偏差に下限を持たせる
+
+**状態: 2026-12-13 案。fk-system の依頼（fk のユーザー決定。fk `feat/panel-5pt` の `63ace29`）。期限つきの例外のもとで実装管理担当が受けた。**口の形・版（`"5"`）は変えない（値の見積もりの直し）。**マージしたらコミットを fk-system に知らせる。**
+
+**経緯**: fk の sim で、同じ金具を何度も見たときの向きのずれが、近い金具ほど `ring_yaw_std_deg` より大きかった（1〜2 m で中央値 5.0°・90% 12.4° に対し申告の中央値 2.2°）。1 枚ごとの見積もり（画素 0.5 px の変化＋取り付け 3°）が小さく、`fuse` で枚数の平方根で縮めているのが見立て。実装管理担当が fk の抜き出し（212 件）で、`hypot(s_axis, F)` の F を 6〜10° で比べ、8° を採った（[-locate.md](DetailedDesign-locate.md) §2.5）。
+
+| やること | 中身 |
+| --- | --- |
+| `panels.py` | 定数 `RING_YAW_FLOOR_DEG = 8.0`。`_ring_yaw` の読めたときの標準偏差を `math.hypot(s_axis, RING_YAW_FLOOR_DEG)` にする。読めないとき（0・False・90）は変えない |
+| 変えないもの | `assemble.py`（`s_axis`・`MOUNT_SIGMA`・組分け）・盤の一覧と `yaw_std_deg`・口の形と版 |
+
+| 試験 | 確かめること |
+| --- | --- |
+| `test_make_lug_points_ring_yaw`（直す） | `s_axis` 2.0 → `ring_yaw_std_deg` ≈ hypot(2, 8) ≈ 8.25、`s_axis` 15.0 → ≈ 17.0。期待値は数で書く（`RING_YAW_FLOOR_DEG` や `_ring_yaw` から作らない） |
+| `test_make_lug_points_ring_yaw_floor` | `s_axis` が 0.5 でも `ring_yaw_std_deg` が 8 以上 |
+| `test_node_result_lugs` | ノードの結果の `ring_yaw_std_deg` が下限を含んだ値（**本番の経路**。今の試験がそのまま縛っていればよい） |
+| 既存 | 盤の一覧・組分けの試験は変えずに通る |
+
+**変異チェック（実装管理担当が自分で回す）**: (1) 下限を足さない（`s_axis` のまま）、(2) 下限を 3° にする、(3) `hypot` の代わりに `max` にする、のそれぞれで試験が落ちること。
 
 ## `WP-LOC-07` 口の版 5（金具ごとのリング面の向き）
 
