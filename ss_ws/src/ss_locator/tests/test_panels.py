@@ -470,6 +470,47 @@ def test_make_lug_points_fields():
     assert (got[1]["x_m"], got[1]["y_m"]) == pytest.approx((2.0, 0.0))
 
 
+def _lug_with_axis(axis, s_axis=2.5, x=2.0, y=0.0):
+    lug = _fused_lug(x, y)
+    lug["axis"] = axis
+    lug["s_axis"] = s_axis
+    return lug
+
+
+def test_make_lug_points_ring_yaw():
+    lugs = [_lug_with_axis(170.0, s_axis=2.5, x=2.0),
+            _lug_with_axis(-10.0, s_axis=3.5, x=2.5),
+            _lug_with_axis(190.0, s_axis=4.5, x=3.0),
+            _lug_with_axis(180.0, s_axis=1.5, x=3.5)]
+    got = P.make_lug_points(lugs, 0.0, 2 * math.pi, 5.0, 2.35)
+    by_x = {g["x_m"]: g for g in got}
+    # 170° → radians(170)。周期の外（-10°・190°・180°）は [0, π) に畳む
+    assert by_x[2.0]["ring_yaw_rad"] == pytest.approx(math.radians(170.0))
+    assert by_x[2.5]["ring_yaw_rad"] == pytest.approx(math.radians(170.0))
+    assert by_x[3.0]["ring_yaw_rad"] == pytest.approx(math.radians(10.0))
+    assert by_x[3.5]["ring_yaw_rad"] == pytest.approx(0.0)
+    for lug in got:
+        assert 0.0 <= lug["ring_yaw_rad"] < math.pi
+        assert lug["ring_yaw_known"] is True
+    # 標準偏差は金具ごとの s_axis（固定値でない）
+    assert by_x[2.0]["ring_yaw_std_deg"] == pytest.approx(2.5)
+    assert by_x[2.5]["ring_yaw_std_deg"] == pytest.approx(3.5)
+    assert by_x[3.0]["ring_yaw_std_deg"] == pytest.approx(4.5)
+    assert by_x[3.5]["ring_yaw_std_deg"] == pytest.approx(1.5)
+
+
+@pytest.mark.parametrize("axis", [None, float("nan"), float("inf"), float("-inf")])
+def test_make_lug_points_ring_yaw_unknown(axis):
+    lug = _lug_with_axis(axis)
+    if axis is None:
+        del lug["axis"]
+    got = P.make_lug_points([lug], 0.0, 2 * math.pi, 5.0, 2.35)
+    assert len(got) == 1
+    assert got[0]["ring_yaw_known"] is False
+    assert got[0]["ring_yaw_rad"] == 0.0
+    assert got[0]["ring_yaw_std_deg"] == pytest.approx(90.0)
+
+
 def test_pos_std_four_lugs_has_no_axis_term():
     """金具 4 個の盤には足さない（リング面の向きのばらつきで位置の標準偏差が変わらない）。"""
     tops = []

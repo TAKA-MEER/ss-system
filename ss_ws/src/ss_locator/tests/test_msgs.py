@@ -29,6 +29,9 @@ def test_lug_point_fields():
         "pos_std_m": "float",
         "confidence": "float",
         "views": "int32",
+        "ring_yaw_rad": "double",
+        "ring_yaw_known": "boolean",
+        "ring_yaw_std_deg": "float",
     }
 
 

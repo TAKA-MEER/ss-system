@@ -547,6 +547,39 @@ def test_core_result_has_lugs():
         assert lug["height_measured"] is False
 
 
+def test_core_lug_ring_yaw():
+    # 継ぎ目（y=0）をはさむ 2 個。50 mm 離れているが s_pos 0.01 では fuse の
+    # まとめの幅（3×√2×0.01 ≈ 0.042 m）より離れているので 2 個のまま残る。
+    # 一方は幅 600 mm の盤（中心 y=-0.3）、他方は幅 1000 mm の盤（中心 y=+0.5）で、
+    # 各金具の axis は自分の盤の中心を向く（リング面は中心を通る取付規則）。
+    seam = [(2.0, -0.025, (2.3, -0.3)), (2.0, 0.025, (2.3, 0.5))]
+    placed = []
+    for x, y, (cx, cy) in seam:
+        axis = math.degrees(math.atan2(cy - y, cx - x)) % 180.0
+        placed.append(((x, y), axis))
+    # 前提: 2 つの向きの差が 30° 以上ある場面であること
+    assert abs((placed[0][1] - placed[1][1] + 90.0) % 180.0 - 90.0) >= 30.0
+
+    def obs_for(view):
+        return [{"view": view, "p": np.array(p, float), "axis": axis,
+                 "s_axis": 2.0, "s_pos": 0.01, "conf": 0.9, "dist": 2.0}
+                for p, axis in placed]
+
+    result = _run_obs_core(make_params(), {0: obs_for(0), 1: obs_for(1)})
+    assert len(result.lugs) == 2
+    got_yaws = []
+    for (px, py), axis in placed:
+        nearest = min(result.lugs,
+                      key=lambda lug: math.hypot(lug["x_m"] - px, lug["y_m"] - py))
+        assert math.hypot(nearest["x_m"] - px, nearest["y_m"] - py) < 0.02
+        assert nearest["ring_yaw_known"] is True
+        diff_deg = abs((math.degrees(nearest["ring_yaw_rad"]) - axis + 90.0) % 180.0 - 90.0)
+        assert diff_deg < 1.0, f"p=({px},{py}) axis={axis}: ring_yaw={nearest['ring_yaw_rad']}"
+        assert 0.0 <= nearest["ring_yaw_rad"] < math.pi
+        got_yaws.append(math.degrees(nearest["ring_yaw_rad"]))
+    assert abs((got_yaws[0] - got_yaws[1] + 90.0) % 180.0 - 90.0) >= 30.0
+
+
 def test_core_lugs_filtered_by_request_range():
     # 盤になる 4 個（方位 0°・距離約 2.4 m）に加え、方位の外（135°）と
     # max_distance_m より遠い（4 m）金具を同じ場面で拾う。範囲の外の 2 個は

@@ -264,6 +264,36 @@ def test_large_panel_end_to_end():
         assert top["depth_m"] == pytest.approx(depth, abs=0.05)
 
 
+@pytest.mark.parametrize("theta_deg", [35.0, 120.0, 170.0, 10.0])
+@pytest.mark.parametrize("yaw", [0.0, 0.3, -0.3])
+def test_lift_ring_yaw(theta_deg, yaw):
+    """置いたリングの両端（手で決めた向き）を画素に投影して `lift` に通すと、
+    `axis` が置いた向き（180° 周期）と 1° 以内になる。`lift`／`_axis_deg` で
+    期待値は作らない。"""
+    K = np.array([1482.80, 0.0, 638.13, 0.0, 1482.66, 367.04, 0.0, 0.0, 1.0]).reshape(3, 3)
+    dist = np.array([0.02116, -0.27909, 0.0, 0.0, 0.0])
+    top = 2.35
+    x, y = 2.3, 0.1
+    direction = np.array([math.cos(math.radians(theta_deg)),
+                          math.sin(math.radians(theta_deg)), 0.0])
+    ring = np.array([x, y, top + A.RING_DZ])
+    points3 = np.array([
+        [x, y, top],
+        ring,
+        ring + 0.05 * direction,
+        ring - 0.05 * direction,
+    ])
+    cam = (K, dist, G.camera_T(3.10, yaw, math.radians(20.0), 0.0, 0.0, 0.0))
+    uv, ok = G.project(points3, K, dist, cam[2], w=1280, h=720)
+    assert np.all(ok)
+    obs = A.lift(uv[None, :, :], np.array([0.9]), cam, 1, top)
+    assert len(obs) == 1
+    # 根元は置いた位置に戻る
+    assert np.linalg.norm(np.asarray(obs[0]["p"]) - np.array([x, y])) < 0.01
+    diff = abs(A.adiff(obs[0]["axis"], theta_deg))
+    assert diff < 1.0, f"theta={theta_deg} yaw={yaw}: axis={obs[0]['axis']}"
+
+
 def test_group_tight_row_with_large():
     # 隙間なく並んだ幅 0.7 の盤 3 面（奥行き 0.86）と、隣に幅 1.4・奥行き 2.4 の盤 1 面
     for rot in (0.0, 30.0):
