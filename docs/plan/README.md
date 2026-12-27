@@ -15,6 +15,7 @@
 | [`detailed/`](detailed/README.md) | **詳細設計書。**ノード名・トピック名・ピン・作業パケット | 口・中の構成・作業パケット・hve の昇降部とつなぐ部分の案がある |
 | [`source/`](source/README.md) | spec に統合する前の原典・先行試作・関連リポジトリへの参照 | 参照専用 |
 | [`ImplementationPlan.md`](ImplementationPlan.md) | 実装の進め方と進み具合 | 進み具合は §1・§4・§6 |
+| [`position-accuracy.md`](position-accuracy.md)（詳細 [`-premises`](position-accuracy-premises.md)） | 検討メモ: 盤の位置の精度の届く見込み（2026-12-28） | fk に要求の見直しを求めた |
 | [`EXCEPTION-LEDGER.md`](EXCEPTION-LEDGER.md) | デモ特例で省略・バイパスした事項の台帳 | 空 |
 
 新しく読むならまず `spec/README.md`。
