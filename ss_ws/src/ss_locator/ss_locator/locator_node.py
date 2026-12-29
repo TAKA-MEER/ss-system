@@ -198,7 +198,9 @@ class LocatorNode(Node):
         self.declare_parameter("rect_width_max_m", 1.5)
         self.declare_parameter("rect_depth_max_m", 2.5)
         self.declare_parameter("back_to_back_gap_min_m", 0.05)
-        self.declare_parameter("back_to_back_gap_max_m", 0.30)
+        self.declare_parameter("back_to_back_gap_max_m", 0.35)
+        self.declare_parameter("lug_front_inset_m", 0.135)
+        self.declare_parameter("lug_side_inset_m", 0.025)
         self.declare_parameter("merge_tol_m", 0.10)
         self.declare_parameter("back_to_back_angle_tol_deg", 10.0)
         self.declare_parameter("back_to_back_overlap_ratio", 0.5)
@@ -269,6 +271,8 @@ class LocatorNode(Node):
         self.rect_depth_max_m = float(value("rect_depth_max_m"))
         self.back_to_back_gap_min_m = float(value("back_to_back_gap_min_m"))
         self.back_to_back_gap_max_m = float(value("back_to_back_gap_max_m"))
+        self.lug_front_inset_m = float(value("lug_front_inset_m"))
+        self.lug_side_inset_m = float(value("lug_side_inset_m"))
         self.merge_tol_m = float(value("merge_tol_m"))
         self.back_to_back_angle_tol_deg = float(value("back_to_back_angle_tol_deg"))
         self.back_to_back_overlap_ratio = float(value("back_to_back_overlap_ratio"))
@@ -331,6 +335,8 @@ class LocatorNode(Node):
             "rect_depth_max_m": self.rect_depth_max_m,
             "back_to_back_gap_min_m": self.back_to_back_gap_min_m,
             "back_to_back_gap_max_m": self.back_to_back_gap_max_m,
+            "lug_front_inset_m": self.lug_front_inset_m,
+            "lug_side_inset_m": self.lug_side_inset_m,
             "merge_tol_m": self.merge_tol_m,
             "back_to_back_angle_tol_deg": self.back_to_back_angle_tol_deg,
             "back_to_back_overlap_ratio": self.back_to_back_overlap_ratio,

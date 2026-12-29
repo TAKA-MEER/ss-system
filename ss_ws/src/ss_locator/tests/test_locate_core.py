@@ -51,7 +51,9 @@ def make_params(**overrides):
         "rect_width_max_m": 1.5,
         "rect_depth_max_m": 2.5,
         "back_to_back_gap_min_m": 0.05,
-        "back_to_back_gap_max_m": 0.30,
+        "back_to_back_gap_max_m": 0.35,
+        "lug_front_inset_m": 0.135,
+        "lug_side_inset_m": 0.025,
         "merge_tol_m": 0.10,
         "back_to_back_angle_tol_deg": 10.0,
         "back_to_back_overlap_ratio": 0.5,
@@ -1093,10 +1095,32 @@ def test_two_lug_in_core():
     assert len(result.panels) == 1
     panel = result.panels[0]
     assert panel["lugs"] == 2
-    assert panel["width_m"] == pytest.approx(0.53 + 2 * 0.0675)
+    assert panel["width_m"] == pytest.approx(0.53 + 2 * 0.025)
     assert panel["depth_m"] == pytest.approx(0.86)
     assert panel["depth_measured"] is False
     assert panel["front_known"] is False
+
+
+def test_insets_in_core():
+    """設定の縁の寸法が、本番の経路で返す盤に効く（前後と左右を別々に）。"""
+    def panel_with(**insets):
+        drive = Drive(settle_s=0.0, **insets)
+        drive.camera(2.0, arrived=True)
+        pts = [(2.0, -0.3), (2.0, 0.3), (2.7, -0.3), (2.7, 0.3)]
+        obs = [{"view": 0, "p": np.array(p), "axis": 41.0, "s_axis": 3.0,
+                "s_pos": 0.003, "conf": 0.9, "dist": 3.0} for p in pts]
+        drive.step(FrameDone(0.0, obs, True), 2.5)
+        drive.step(Cancel(), 3.0)
+        panels = drive.result().panels
+        assert len(panels) == 1
+        return panels[0]
+
+    real = panel_with()
+    assert real["width_m"] == pytest.approx(0.65)
+    assert real["depth_m"] == pytest.approx(0.97)
+    mock = panel_with(lug_front_inset_m=0.05, lug_side_inset_m=0.08)
+    assert mock["width_m"] == pytest.approx(0.76)
+    assert mock["depth_m"] == pytest.approx(0.80)
 
 
 # ---------------------------------------------------------------- 走査でピッチも段に振る（WP-SCAN-01）

@@ -364,10 +364,23 @@ def test_node_two_lug_parameters():
         assert params["panel_depth_min_m"] == pytest.approx(0.70)
         assert params["panel_depth_max_m"] == pytest.approx(1.02)
         assert params["back_to_back_gap_min_m"] == pytest.approx(0.05)
-        assert params["back_to_back_gap_max_m"] == pytest.approx(0.30)
+        assert params["back_to_back_gap_max_m"] == pytest.approx(0.35)
+        assert params["lug_front_inset_m"] == pytest.approx(0.135)
+        assert params["lug_side_inset_m"] == pytest.approx(0.025)
         assert params["merge_tol_m"] == pytest.approx(0.10)
         assert params["back_to_back_angle_tol_deg"] == pytest.approx(10.0)
         assert params["back_to_back_overlap_ratio"] == pytest.approx(0.5)
+    finally:
+        rig.close()
+
+
+def test_node_inset_overrides():
+    """模擬盤の寸法に上書きした値が、入れ替わらずに `locate_core` へ渡る。"""
+    rig = Rig(parameter_overrides=parameters(lug_front_inset_m=0.05, lug_side_inset_m=0.08))
+    try:
+        params = rig.node._core_parameters()
+        assert params["lug_front_inset_m"] == pytest.approx(0.05)
+        assert params["lug_side_inset_m"] == pytest.approx(0.08)
     finally:
         rig.close()
 
@@ -459,8 +472,9 @@ def test_node_rect_parameters_group_large_panel():
             {"view": view, "p": np.array(point, float), "axis": 0.0,
              "s_axis": 1.0, "s_pos": 0.01, "conf": 1.0, "dist": 2.0}
             for view, point in enumerate(
-                [(2.6 - 1.1325, -0.6325), (2.6 - 1.1325, 0.6325),
-                 (2.6 + 1.1325, 0.6325), (2.6 + 1.1325, -0.6325)]
+                # 縁から前後 0.135・左右 0.025 内側（設定の既定）
+                [(2.6 - 1.065, -0.675), (2.6 - 1.065, 0.675),
+                 (2.6 + 1.065, 0.675), (2.6 + 1.065, -0.675)]
             )
         ]
         results = _run_locate_core(params, obs)

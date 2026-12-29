@@ -191,7 +191,8 @@ def _far_pair(pa, pb, far=True, **kwargs):
 PARAMS = dict(spacing_min_m=0.5, spacing_max_m=0.8, depth_default_m=0.86,
               depth_std_m=0.046, depth_min_m=0.70, depth_max_m=1.02,
               gap_min_m=0.05, gap_max_m=0.30, merge_tol_m=0.10,
-              angle_tol_deg=10.0, overlap_ratio=0.5)
+              angle_tol_deg=10.0, overlap_ratio=0.5,
+              front_inset_m=LUG_INSET, side_inset_m=LUG_INSET)
 
 
 def _tops(raw, lugs, **overrides):
@@ -533,3 +534,69 @@ def test_pos_std_four_lugs_has_no_axis_term():
         panel = A.fit(lugs, [0, 1, 2, 3])
         tops.append(P.to_panel_top(panel, lugs, 2.35))
     assert tops[0]["pos_std_m"] == pytest.approx(tops[1]["pos_std_m"])
+
+
+# ---------------------------------------------------------------- 縁の寸法を設定にする（WP-EST-08）
+REAL = dict(front_inset_m=0.135, side_inset_m=0.025, gap_max_m=0.35)
+
+
+def _corners(top):
+    """返す盤 → 天面の四隅。基準の辺の法線 yaw_rad に沿って奥行き、直交する向きに幅。"""
+    n = np.array([math.cos(top["yaw_rad"]), math.sin(top["yaw_rad"])])
+    t = np.array([-n[1], n[0]])
+    c = np.array([top["x_m"], top["y_m"]])
+    return [c + sn * top["depth_m"] / 2 * n + st * top["width_m"] / 2 * t
+            for sn in (-1, 1) for st in (-1, 1)]
+
+
+def _panel_points(center, front_rad, width, depth, front=0.0, side=0.0):
+    """盤の四隅（縁から front・side だけ内側）。並びは手前（正面側）の 2 個、奥の 2 個。"""
+    n = np.array([math.cos(front_rad), math.sin(front_rad)])
+    t = np.array([-n[1], n[0]])
+    return [np.asarray(center, float) + sn * (depth / 2 - front) * n + st * (width / 2 - side) * t
+            for sn in (1, -1) for st in (-1, 1)]
+
+
+def _assert_same_corners(got, want, tol=1e-3):
+    for w in want:
+        assert min(float(np.linalg.norm(g - w)) for g in got) < tol, (got, want)
+
+
+@pytest.mark.parametrize("azimuth_deg", [0.0, 70.0, 180.0, -120.0])
+@pytest.mark.parametrize("skew_deg", [0.0, 25.0, -25.0])
+@pytest.mark.parametrize("width,depth", [(0.6, 1.02), (0.7, 0.7), (0.8, 0.75)])
+def test_real_insets_corners(azimuth_deg, skew_deg, width, depth):
+    az = math.radians(azimuth_deg)
+    center = 1.6 * np.array([math.cos(az), math.sin(az)])
+    front = az + math.pi + math.radians(skew_deg)       # 正面が機体を向く
+    pts = _panel_points(center, front, width, depth, 0.135, 0.025)
+    lugs = [{"p": p, "axis": 10.0, "s_pos": 0.003, "s_axis": 3.0, "conf": 0.9} for p in pts]
+    raw = [A.fit(lugs, m) for m in A.group(lugs)]
+    tops = _tops(raw, lugs, **REAL)
+    assert len(tops) == 1
+    _assert_same_corners(_corners(tops[0]), _panel_points(center, front, width, depth))
+
+
+def test_real_insets_pair():
+    # 正面の縁 x=1.0・幅 0.6。金具は x=1.135・y=±0.275
+    tops = _tops([], _pair_at(1.135, -0.275, 0.275), **REAL)
+    assert len(tops) == 1
+    top = tops[0]
+    assert top["depth_measured"] is False
+    assert top["depth_m"] == pytest.approx(0.86)
+    _assert_same_corners(_corners(top), [np.array([1.0, -0.3]), np.array([1.0, 0.3])])
+
+
+@pytest.mark.parametrize("seam", [0.0, 0.03])
+def test_real_insets_back_to_back(seam):
+    # 奥行き 0.9・幅 0.6 の 2 面。継ぎ目の列の間は 0.27 + seam
+    lugs = []
+    for cx in (1.45, 1.45 + 0.9 + seam):
+        for p in _panel_points((cx, 0.0), math.pi, 0.6, 0.9, 0.135, 0.025):
+            lugs.append({"p": p, "axis": 10.0, "s_pos": 0.003, "s_axis": 3.0, "conf": 0.9})
+    raw = [A.fit(lugs, m) for m in A.group(lugs)]
+    tops = _tops(raw, lugs, **REAL)
+    assert len(tops) == 1
+    assert tops[0]["lugs"] == 8
+    assert tops[0]["width_m"] == pytest.approx(0.6)
+    assert tops[0]["depth_m"] == pytest.approx(1.8 + seam)
