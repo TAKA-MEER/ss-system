@@ -67,7 +67,8 @@
 | `two_lug_depth_default_m` | m | 0.86 | 奥行きを測れない盤の奥行き（[Spec.md](../spec/Spec.md) §1.1「奥行き」。1 面の 700〜1020 mm の中央） |
 | `two_lug_depth_std_m` | m | 0.046 | 測っていない外側の列 1 本ぶんの中心のばらつき（奥行きが 700〜1020 mm に一様なら、中心のずれの標準偏差は `0.32 / (2√12)`） |
 | `panel_depth_min_m`・`panel_depth_max_m` | m | 0.70・1.02 | [Spec.md](../spec/Spec.md) §1.1「奥行き」（盤 1 面の奥行き。2026-11-18 ユーザー決定） |
-| `back_to_back_gap_min_m`・`back_to_back_gap_max_m` | m | 0.05・0.30 | **暫定**（背中合わせの継ぎ目の幅＝向かい合う金具の列の間。`2 × LUG_INSET` は 0.10〜0.17 m。盤の間のすき間と位置の誤差を見込んだ。[-core.md](DetailedDesign-core.md) §4.1） |
+| `lug_front_inset_m`・`lug_side_inset_m` | m | 0.135・0.025 | 金具の中心から天面の縁まで（前面・背面 ／ 側面）。[Spec.md](../spec/Spec.md) §1.1。模擬盤では測った値にする。名前と意味は fk-system の同名の設定と同じ（`WP-EST-08`） |
+| `back_to_back_gap_min_m`・`back_to_back_gap_max_m` | m | 0.05・0.35 | **暫定**（背中合わせの継ぎ目の幅＝向かい合う金具の列の間。`2 × lug_front_inset_m` は 0.27 m。上限は 2026-12-29 に 0.30 から上げた。盤の間のすき間と位置の誤差を見込んだ。[-core.md](DetailedDesign-core.md) §4.1） |
 | `merge_tol_m` | m | 0.10 | **暫定**（1 面の手前と奥の列をまとめるときの、奥行きの範囲に足す位置の誤差の見込み） |
 | `back_to_back_angle_tol_deg` | ° | 10 | **暫定**（かけらをまとめるときの向きの差） |
 | `back_to_back_overlap_ratio` | — | 0.5 | **暫定**（かけらをまとめるときの、列に沿った金具の範囲の重なり。短い方に対する割合） |
