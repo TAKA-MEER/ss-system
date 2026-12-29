@@ -482,10 +482,12 @@ class LocateCore:
             float(self._get("panel_depth_min_m", 0.70)),
             float(self._get("panel_depth_max_m", 1.02)),
             float(self._get("back_to_back_gap_min_m", 0.05)),
-            float(self._get("back_to_back_gap_max_m", 0.30)),
+            float(self._get("back_to_back_gap_max_m", 0.35)),
             float(self._get("merge_tol_m", 0.10)),
             float(self._get("back_to_back_angle_tol_deg", 10.0)),
             float(self._get("back_to_back_overlap_ratio", 0.5)),
+            float(self._get("lug_front_inset_m", 0.135)),
+            float(self._get("lug_side_inset_m", 0.025)),
         )
         found = panels.filter_panels(
             tops,

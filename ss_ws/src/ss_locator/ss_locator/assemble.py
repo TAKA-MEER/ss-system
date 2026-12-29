@@ -28,7 +28,7 @@ import numpy as np
 from .geometry import undistort_rays
 
 RING_DZ = 0.0365                 # 天板上面からリング中心までの高さ（アイボルト M20 の実測、大きさ ±5% で 0.035〜0.038）
-LUG_INSET = 0.0675               # 天板の角から金具の軸までの距離（0.05〜0.085 の中央）
+LUG_INSET = 0.0675               # 組分けの範囲と `fit` だけに使う合成データの値。返す盤の縁は設定の lug_*_inset_m
 MOUNT_SIGMA = 3.0                # 取付のずれなど、画素の誤差によらない向きのばらつき [deg]
 
 

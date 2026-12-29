@@ -81,7 +81,8 @@ def _fk_replay(records, run_index):
         ))
     raw, lugs = A.assemble(obs)
     tops = P.make_panel_tops(raw, lugs, 2.35, 0.5, 0.8, 0.86, 0.046,
-                             0.70, 1.02, 0.05, 0.30, 0.10, 10.0, 0.5)
+                             0.70, 1.02, 0.05, 0.30, 0.10, 10.0, 0.5,
+                                 A.LUG_INSET, A.LUG_INSET)
     return raw, lugs, tops
 
 
@@ -254,7 +255,8 @@ def test_large_panel_end_to_end():
         obs = _synthetic_large_panel_obs(center, width, depth)
         raw, lugs = A.assemble(obs)
         tops = P.make_panel_tops(raw, lugs, 2.35, 0.5, 0.8, 0.86, 0.046,
-                                 0.70, 1.02, 0.05, 0.30, 0.10, 10.0, 0.5)
+                                 0.70, 1.02, 0.05, 0.30, 0.10, 10.0, 0.5,
+                                 A.LUG_INSET, A.LUG_INSET)
         assert len(tops) == 1
         top = tops[0]
         assert top["lugs"] == 4
@@ -393,7 +395,8 @@ def test_large_three_end_to_end():
     raw, lugs = A.assemble(obs)
     assert len(lugs) == 3
     tops = P.make_panel_tops(raw, lugs, 2.35, 0.5, 0.8, 0.86, 0.046,
-                             0.70, 1.02, 0.05, 0.30, 0.10, 10.0, 0.5)
+                             0.70, 1.02, 0.05, 0.30, 0.10, 10.0, 0.5,
+                                 A.LUG_INSET, A.LUG_INSET)
     assert len(tops) == 1
     top = tops[0]
     assert top["lugs"] == 3

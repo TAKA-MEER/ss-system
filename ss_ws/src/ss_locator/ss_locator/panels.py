@@ -7,7 +7,7 @@ import math
 
 import numpy as np
 
-from .assemble import LUG_INSET, RING_DZ, _between, _line_dist, _pair_center
+from .assemble import RING_DZ, _between, _line_dist, _pair_center
 from .scan_plan import normalize
 
 TAU = 2.0 * math.pi
@@ -129,7 +129,7 @@ def _rect_fragment(panel, lugs):
     }
 
 
-def _pair_fragment(i, j, lugs, depth_default_m):
+def _pair_fragment(i, j, lugs, depth_default_m, front_inset_m):
     """金具 2 個の組 → かけら（測った列 1 本。反対側は既定の奥行き分だけ置く）。"""
     a, b = lugs[i], lugs[j]
     pa = np.asarray(a["p"], float)
@@ -142,7 +142,7 @@ def _pair_fragment(i, j, lugs, depth_default_m):
     spread = c - mid
     spread_vec = spread / float(np.linalg.norm(spread))  # 広がる側
     s_meas = float(mid @ spread_vec)
-    s_other = s_meas + (float(depth_default_m) - 2.0 * LUG_INSET)
+    s_other = s_meas + (float(depth_default_m) - 2.0 * float(front_inset_m))
     t = [float(pa @ e), float(pb @ e)]
     s_pos = [float(a["s_pos"]), float(b["s_pos"])]
     return {
@@ -217,7 +217,7 @@ def _seam_trap(lugs, i, j, neighbours, gap_min_m, gap_max_m):
 
 
 def _make_fragments(raw_panels, lugs, spacing_min_m, spacing_max_m,
-                    depth_default_m, gap_min_m, gap_max_m):
+                    depth_default_m, gap_min_m, gap_max_m, front_inset_m):
     """§4.1 の 1〜3: かけらの並びを作る。"""
     fragments = []
     used = set()
@@ -252,12 +252,13 @@ def _make_fragments(raw_panels, lugs, spacing_min_m, spacing_max_m,
             continue
         taken.add(i)
         taken.add(j)
-        fragments.append(_pair_fragment(i, j, lugs, depth_default_m))
+        fragments.append(_pair_fragment(i, j, lugs, depth_default_m, front_inset_m))
     return fragments
 
 
 def _merge_pair(p, q, angle_tol_deg, overlap_ratio,
-                gap_min_m, gap_max_m, depth_min_m, depth_max_m, merge_tol_m):
+                gap_min_m, gap_max_m, depth_min_m, depth_max_m, merge_tol_m,
+                front_inset_m):
     """かけら 2 つがまとめる条件をすべて満たせば、まとめたかけらを返す。"""
     up = np.asarray(p["u"], float)
     uq = np.asarray(q["u"], float)
@@ -297,7 +298,7 @@ def _merge_pair(p, q, angle_tol_deg, overlap_ratio,
     for frag, sign in ((lower, 1.0), (upper, -1.0)):
         if frag["kind"] == "pair" and float(np.asarray(frag["spread_vec"], float) @ (sign * pn)) > 0:
             k += 1
-    L = LUG_INSET
+    L = float(front_inset_m)
     if k == 0:
         ranges = [(float(gap_min_m), float(gap_max_m))]
     elif k == 1:
@@ -327,14 +328,16 @@ def _merge_pair(p, q, angle_tol_deg, overlap_ratio,
 
 
 def _merge_fragments(fragments, angle_tol_deg, overlap_ratio,
-                     gap_min_m, gap_max_m, depth_min_m, depth_max_m, merge_tol_m):
+                     gap_min_m, gap_max_m, depth_min_m, depth_max_m, merge_tol_m,
+                     front_inset_m):
     """§4.1 の 4: かけらをまとめる。相手は高々 1 つ（conf の和の大きい順）。"""
     pairs = []
     for a in range(len(fragments)):
         for b in range(a + 1, len(fragments)):
             merged = _merge_pair(fragments[a], fragments[b], angle_tol_deg,
                                  overlap_ratio, gap_min_m, gap_max_m,
-                                 depth_min_m, depth_max_m, merge_tol_m)
+                                 depth_min_m, depth_max_m, merge_tol_m,
+                                 front_inset_m)
             if merged is not None:
                 pairs.append((fragments[a]["conf_sum"] + fragments[b]["conf_sum"], a, b, merged))
     pairs.sort(key=lambda item: -item[0])
@@ -355,8 +358,11 @@ def _merge_fragments(fragments, angle_tol_deg, overlap_ratio,
     return out
 
 
-def _fragment_top(frag, top_height_m, depth_std_m):
-    """かけら（まとめた盤も 1 面の盤も）→ `PanelTop` と同じキーの dict。"""
+def _fragment_top(frag, top_height_m, depth_std_m, front_inset_m, side_inset_m):
+    """かけら（まとめた盤も 1 面の盤も）→ `PanelTop` と同じキーの dict。
+
+    金具から縁までは、奥行きの軸 `n` に `front_inset_m`、列の軸 `u` に `side_inset_m`。
+    """
     u = np.asarray(frag["u"], float)
     n = np.asarray(frag["n"], float)
     rows = frag["rows_all"]
@@ -364,8 +370,8 @@ def _fragment_top(frag, top_height_m, depth_std_m):
     hi_all = max(s for s, _ in rows)
     measured_lo = any(m for s, m in rows if abs(s - lo_all) < 1e-9)
     measured_hi = any(m for s, m in rows if abs(s - hi_all) < 1e-9)
-    len_u = (frag["u_hi"] - frag["u_lo"]) + 2.0 * LUG_INSET
-    len_n = (hi_all - lo_all) + 2.0 * LUG_INSET
+    len_u = (frag["u_hi"] - frag["u_lo"]) + 2.0 * float(side_inset_m)
+    len_n = (hi_all - lo_all) + 2.0 * float(front_inset_m)
     center = u * ((frag["u_lo"] + frag["u_hi"]) / 2.0) + n * ((lo_all + hi_all) / 2.0)
     cx, cy = float(center[0]), float(center[1])
     to_origin = math.atan2(-cy, -cx)
@@ -399,14 +405,16 @@ def _fragment_top(frag, top_height_m, depth_std_m):
 def make_panel_tops(raw_panels, lugs, top_height_m,
                     spacing_min_m, spacing_max_m, depth_default_m, depth_std_m,
                     depth_min_m, depth_max_m, gap_min_m, gap_max_m,
-                    merge_tol_m, angle_tol_deg, overlap_ratio):
+                    merge_tol_m, angle_tol_deg, overlap_ratio,
+                    front_inset_m, side_inset_m):
     """`assemble` の結果から返す盤の並び（-core.md §4.1 の 1〜4）。"""
     fragments = _make_fragments(raw_panels, lugs, spacing_min_m, spacing_max_m,
-                                depth_default_m, gap_min_m, gap_max_m)
+                                depth_default_m, gap_min_m, gap_max_m, front_inset_m)
     fragments = _merge_fragments(fragments, angle_tol_deg, overlap_ratio,
                                  gap_min_m, gap_max_m, depth_min_m, depth_max_m,
-                                 merge_tol_m)
-    return [_fragment_top(f, top_height_m, depth_std_m) for f in fragments]
+                                 merge_tol_m, front_inset_m)
+    return [_fragment_top(f, top_height_m, depth_std_m, front_inset_m, side_inset_m)
+            for f in fragments]
 
 
 def filter_panels(tops, azimuth_from_rad, azimuth_span_rad, max_distance_m):
