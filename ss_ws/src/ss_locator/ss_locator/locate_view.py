@@ -14,7 +14,7 @@ import cv2
 import numpy as np
 
 # この道具が知っている口の版（-tester.md §3 の 3）
-INTERFACE_VERSION = "5"
+INTERFACE_VERSION = "6"
 
 DEFAULT_MAX_DISTANCE_M = 5.0
 IMAGE_SIZE = 800
@@ -42,7 +42,8 @@ TABLE_HEADER = (
 
 # ---------------------------------------------------------------- 引数 → 依頼
 
-def goal_from_args(from_deg, span_deg, max_distance_m, time_limit_s):
+def goal_from_args(from_deg, span_deg, max_distance_m, time_limit_s,
+                   top_height_m=0.0, lug_front_inset_m=0.0, lug_side_inset_m=0.0):
     """引数（度）から依頼の値（rad）を作る。範囲の外は ValueError。"""
     from_deg = float(from_deg)
     span_deg = float(span_deg)
@@ -56,6 +57,14 @@ def goal_from_args(from_deg, span_deg, max_distance_m, time_limit_s):
         raise ValueError(f"制限時間は 0 より大きくしてください: {time_limit_s}")
     if not math.isfinite(from_deg):
         raise ValueError(f"開始の角度が正しくありません: {from_deg}")
+    dimensions = {
+        "top_height_m": float(top_height_m),
+        "lug_front_inset_m": float(lug_front_inset_m),
+        "lug_side_inset_m": float(lug_side_inset_m),
+    }
+    for name, value in dimensions.items():
+        if not math.isfinite(value) or value < 0.0:
+            raise ValueError(f"{name} は 0 以上にしてください: {value}")
     start_deg = ((from_deg + 180.0) % 360.0) - 180.0
     span_rad = 2.0 * math.pi if span_deg == 360.0 else math.radians(span_deg)
     return {
@@ -63,7 +72,22 @@ def goal_from_args(from_deg, span_deg, max_distance_m, time_limit_s):
         "azimuth_span_rad": span_rad,
         "max_distance_m": max_distance_m,
         "time_limit_s": time_limit_s,
+        **dimensions,
     }
+
+
+def format_dimensions(goal):
+    """依頼で渡す寸法の 1 行。どれも省かれていれば空。"""
+    names = (
+        ("天面の高さ", "top_height_m"),
+        ("前面・背面から金具", "lug_front_inset_m"),
+        ("側面から金具", "lug_side_inset_m"),
+    )
+    if not any(goal[key] > 0.0 for _, key in names):
+        return ""
+    return "寸法: " + "  ".join(
+        f"{label} {goal[key]:g} m" if goal[key] > 0.0 else f"{label} 既定" for label, key in names
+    )
 
 
 def cleanup_wait_limit_s(result, margin_s):

@@ -50,7 +50,7 @@ from .locate_core import (
     Tick,
 )
 
-INTERFACE_VERSION = "5"
+INTERFACE_VERSION = "6"
 
 ACTION_NAME = "/ss/locate/panels"
 CLEANUP_TOPIC = "/ss/locate/cleanup_done"
@@ -371,6 +371,9 @@ class LocatorNode(Node):
             azimuth_span_rad=float(goal_request.azimuth_span_rad),
             max_distance_m=float(goal_request.max_distance_m),
             time_limit_s=float(goal_request.time_limit_s),
+            top_height_m=float(goal_request.top_height_m),
+            lug_front_inset_m=float(goal_request.lug_front_inset_m),
+            lug_side_inset_m=float(goal_request.lug_side_inset_m),
         )
         now = time.monotonic()
         with self._lock:
@@ -570,21 +573,22 @@ class LocatorNode(Node):
             view = self._frame_count
             keypoints, confidences = self._detector.detect(captured["image"])
         camera = self._camera_parameters(captured)
+        top_height = self._core.top_height_m  # 依頼で渡された高さ（省かれたら設定）
         lugs = assemble.lift(
             keypoints,
             confidences,
             camera,
             view,
-            self.top_height_default_m,
+            top_height,
         )
-        self._record_shot(captured, keypoints, confidences, lugs)
+        self._record_shot(captured, keypoints, confidences, lugs, top_height)
         self._progress(
             "静止画の結果 成功 検出 %d 件 かかった時間=%.3fs"
             % (len(keypoints), time.monotonic() - _detect_t0)
         )
         return [FrameDone(float(captured["yaw_rad"]), lugs, True)]
 
-    def _record_shot(self, captured, keypoints, confidences, lugs):
+    def _record_shot(self, captured, keypoints, confidences, lugs, top_height):
         """撮影の記録を書く。書けなくても出来事は変えない（警告は 1 回）。"""
         if not self.shot_log_dir:
             return
@@ -614,7 +618,7 @@ class LocatorNode(Node):
                     "camera_yaw_offset_deg": self.camera_yaw_offset_deg,
                     "camera_roll_deg": self.camera_roll_deg,
                     "camera_height_offset_m": self.camera_height_offset_m,
-                    "top_height_default_m": self.top_height_default_m,
+                    "top_height_default_m": top_height,
                 },
             )
             shot_log.append_shot(self.shot_log_dir, record, image)

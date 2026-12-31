@@ -58,6 +58,19 @@ def test_goal_from_args_rejects(args):
         lv.goal_from_args(*args)
 
 
+@pytest.mark.parametrize("bad", [-0.1, float("nan"), float("inf")])
+@pytest.mark.parametrize("name", ["top_height_m", "lug_front_inset_m", "lug_side_inset_m"])
+def test_goal_from_args_rejects_dimensions(name, bad):
+    with pytest.raises(ValueError):
+        lv.goal_from_args(0, 90, 0, 120, **{name: bad})
+
+
+def test_format_dimensions():
+    assert lv.format_dimensions(GOAL) == ""
+    text = lv.format_dimensions(lv.goal_from_args(0, 90, 0, 120, lug_side_inset_m=0.08))
+    assert "天面の高さ 既定" in text and "側面から金具 0.08 m" in text
+
+
 def test_format_result_table():
     p1 = panel()
     p2 = panel(x_m=2.398, y_m=-0.512, yaw_rad=math.radians(179.0), pos_std_m=0.07,
@@ -133,8 +146,8 @@ def test_cleanup_wait_limit_s():
 def test_format_cleanup_and_status():
     c = lv.format_cleanup({"reason": "completed", "lift_restored": True})
     assert "completed" in c and "True" in c
-    s = lv.format_status({"interface_version": "5", "phase": "IDLE", "last_reject_reason": ""})
-    assert "5" in s and "IDLE" in s
+    s = lv.format_status({"interface_version": "6", "phase": "IDLE", "last_reject_reason": ""})
+    assert "6" in s and "IDLE" in s
 
 
 def lug(x=3.0, y=0.0):

@@ -60,6 +60,9 @@ def test_locate_panels_fields():
         "azimuth_span_rad": "float",
         "max_distance_m": "float",
         "time_limit_s": "float",
+        "top_height_m": "float",
+        "lug_front_inset_m": "float",
+        "lug_side_inset_m": "float",
     }
     assert LocatePanels.Result.get_fields_and_field_types() == {
         "header": "std_msgs/Header",

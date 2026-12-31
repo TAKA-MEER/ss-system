@@ -2,6 +2,9 @@ float32 azimuth_from_rad
 float32 azimuth_span_rad
 float32 max_distance_m
 float32 time_limit_s
+float32 top_height_m
+float32 lug_front_inset_m
+float32 lug_side_inset_m
 ---
 std_msgs/Header header
 string reason

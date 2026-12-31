@@ -149,6 +149,12 @@ def build_parser():
     parser.add_argument("--max-distance-m", type=float, default=0.0,
                         help="探す最大の距離 [m]。0 は本システムの既定値")
     parser.add_argument("--time-limit-s", type=float, default=120.0, help="制限時間 [s]")
+    parser.add_argument("--top-height-m", type=float, default=0.0,
+                        help="天面の高さ [m]。0 は本システムの設定")
+    parser.add_argument("--lug-front-inset-m", type=float, default=0.0,
+                        help="金具の中心から前面・背面まで [m]。0 は本システムの設定")
+    parser.add_argument("--lug-side-inset-m", type=float, default=0.0,
+                        help="金具の中心から側面まで [m]。0 は本システムの設定")
     parser.add_argument("--yes", action="store_true", help="依頼の前の確認を省く")
     parser.add_argument("--status", action="store_true", help="状態を 1 回出して終わる")
     parser.add_argument("--plot", metavar="PATH", help="上から見た図を PNG で書き出す")
@@ -261,6 +267,9 @@ class _Cli:
                 goal["time_limit_s"],
             )
         )
+        dimensions = locate_view.format_dimensions(goal)
+        if dimensions:
+            out(dimensions)
         if not self.args.yes:
             try:
                 answer = self.confirm(CONFIRM_PROMPT)
@@ -279,6 +288,9 @@ class _Cli:
         message.azimuth_span_rad = goal["azimuth_span_rad"]
         message.max_distance_m = goal["max_distance_m"]
         message.time_limit_s = goal["time_limit_s"]
+        message.top_height_m = goal["top_height_m"]
+        message.lug_front_inset_m = goal["lug_front_inset_m"]
+        message.lug_side_inset_m = goal["lug_side_inset_m"]
         started = time.monotonic()
         stamp = time.time()
 
@@ -368,7 +380,8 @@ def run_cli(argv, confirm=input, interrupt=None, out=print):
         return int(exc.code) if isinstance(exc.code, int) else 2
     try:
         goal = locate_view.goal_from_args(
-            args.from_deg, args.span_deg, args.max_distance_m, args.time_limit_s
+            args.from_deg, args.span_deg, args.max_distance_m, args.time_limit_s,
+            args.top_height_m, args.lug_front_inset_m, args.lug_side_inset_m,
         )
     except ValueError as exc:
         out(f"引数の誤り: {exc}")
