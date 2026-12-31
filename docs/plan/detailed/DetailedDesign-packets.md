@@ -39,6 +39,7 @@
 | `WP-LOC-06` | 依頼の処理中も状態を周期どおり出す（状態は専用のスレッド・検出は子プロセス） | `WP-LOC-05` | できる |
 | `WP-LOC-07` | 口の版 5（拾った吊り金具ごとのリング面の向き） | `WP-LOC-05` | 済み（2026-12-13 マージ） |
 | `WP-LOC-08` | リング面の向きの標準偏差に下限を持たせる | `WP-LOC-07` | 済み（2026-12-13 マージ） |
+| `WP-LOC-09` | 口の版 6（依頼で天面の高さ・縁の寸法を渡す） | `WP-EST-08` | 作業中 |
 | `WP-DEMO-04` | 展示用の金具認識の表示（demo_v2。ホストの Python・ブラウザの全画面・スライド） | `WP-DEMO-03` | できる |
 
 先行試作は `../../lifting-lug-pose` の `9265d2d`。**試作のリポジトリは読むだけで、書き換えない。**
@@ -1075,3 +1076,23 @@ docker run --rm -v "$PWD":/ws ss-system:dev bash scripts/test.sh   # 0 で終わ
 | `test_insets_in_core`・ノードの設定の試験 | 設定が本番の経路で返す盤に効く |
 
 **変異チェック**: (1) 前後と左右を入れ替える、(2) `locate_core` が設定を渡さない、(3) ノードが設定を渡さない。
+
+## `WP-LOC-09` 口の版 6（依頼で天面の高さ・縁の寸法を渡す）
+
+**状態: 作業中。**読む節: [-locate.md](DetailedDesign-locate.md) §2.1・[-names.md](DetailedDesign-names.md) §9d。
+
+| やること | 中身 |
+| --- | --- |
+| 型 | 依頼の最後に `top_height_m`・`lug_front_inset_m`・`lug_side_inset_m`。`INTERFACE_VERSION` を `"6"` |
+| `locate_core.py` | 受け付けで検査し（`bad_dimensions`）、0 なら設定を使う。盤・金具の一覧に使う |
+| `locator_node.py` | 依頼から写す。金具を床へ戻す高さと撮影の記録に、依頼の高さを使う |
+| `locate_cli.py`・`locate_view.py` | 引数 3 つ。依頼の中身の行に、渡した寸法を出す |
+
+| 試験 | 確かめること |
+| --- | --- |
+| `test_core_goal_dimensions` | 依頼の値が盤の幅・奥行き・高さに効き、次の依頼には残らない |
+| `test_core_accept_bad_dimensions` | 負・NaN・上限超えを断り、上限ちょうどと 0 は受ける |
+| `test_node_goal_dimensions` | 本番の経路（アクション）で、返す高さ・縁の寸法・**金具の位置**に効く |
+| `test_cli_goal_dimensions` | 道具の引数がノードまで届く |
+
+**変異チェック**: (1) ノードが縁の寸法を写し違える（前後と左右）、(2) 床へ戻す高さが設定のまま、(3) 道具が寸法を渡さない、(4) 次の依頼に前の値が残る。

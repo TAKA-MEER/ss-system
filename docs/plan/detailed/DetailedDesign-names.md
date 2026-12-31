@@ -47,7 +47,7 @@
 
 | 型 | 中身 |
 | --- | --- |
-| `LocatePanels.action` | 依頼: `float32 azimuth_from_rad` / `float32 azimuth_span_rad` / `float32 max_distance_m` / `float32 time_limit_s` ― 結果: `std_msgs/Header header` / `string reason` / `PanelTop[] panels` / `float32[] seen_from_rad` / `float32[] seen_span_rad` / `float32 cleanup_limit_s`（版 2） ― 途中経過: `string phase` |
+| `LocatePanels.action` | 依頼: `float32 azimuth_from_rad` / `float32 azimuth_span_rad` / `float32 max_distance_m` / `float32 time_limit_s` / `float32 top_height_m` / `float32 lug_front_inset_m` / `float32 lug_side_inset_m`（この 3 つは版 6） ― 結果: `std_msgs/Header header` / `string reason` / `PanelTop[] panels` / `float32[] seen_from_rad` / `float32[] seen_span_rad` / `float32 cleanup_limit_s`（版 2） ― 途中経過: `string phase` |
 | `PanelTop.msg` | `float64 x_m` / `float64 y_m` / `float32 top_height_m` / `bool height_measured` / `float64 yaw_rad` / `float32 width_m` / `float32 depth_m` / `float32 pos_std_m` / `float32 yaw_std_deg` / `int32 lugs` / `bool front_known` / `float64 front_yaw_rad` / `bool depth_measured`（版 3） |
 | `CleanupDone.msg` | `std_msgs/Header header` / `unique_identifier_msgs/UUID goal_id` / `string reason` / `bool lift_restored` |
 | `LocatorStatus.msg` | `std_msgs/Header header` / `string interface_version` / `string phase` / `unique_identifier_msgs/UUID goal_id` / `string last_reject_reason` |
@@ -231,6 +231,17 @@ ROS 2 を読み込まない。ホストの Python で `python -m ss_locator.demo
 | 金具の dict の鍵 | `panels.make_lug_points`・`SendResult.lugs` | 上と同じ名前の 3 つを足す |
 | `INTERFACE_VERSION` | `locator_node.py`・`locate_view.py` | `"5"` |
 | `panels.RING_YAW_FLOOR_DEG` | 定数（`WP-LOC-08`） | 8.0。`ring_yaw_std_deg` の下限（`hypot` で合わせる） |
+
+## 9d. 口の版 6 で足す名前（`WP-LOC-09`。[-locate.md](DetailedDesign-locate.md) §2.1）
+
+| 名前 | 種類 | 中身 |
+| --- | --- | --- |
+| `LocatePanels` の依頼の `top_height_m`・`lug_front_inset_m`・`lug_side_inset_m` | `ss_msgs` の型（依頼の最後に、この順）・`GoalRequest`（既定 0.0） | 0 は設定を使う |
+| `bad_dimensions` | 拒否の理由 | 3 つのどれかが負・有限でない・上限を超える |
+| `LocateCore.top_height_m` | プロパティ | いまの依頼で使う天面の高さ（依頼が無ければ設定）。ノードが金具を床へ戻すときに読む |
+| `TOP_HEIGHT_MAX_M`・`LUG_INSET_MAX_M` | 定数（`locate_core.py`） | 2.9・0.5。前者は必要な光学中心の高さ（`min_camera_height_m` 2.95 m）より下 |
+| `--top-height-m`・`--lug-front-inset-m`・`--lug-side-inset-m` | `locate_cli` の引数 | 既定 0 |
+| `INTERFACE_VERSION` | `locator_node.py`・`locate_view.py` | `"6"` |
 
 ## 10. hve-system のカメラモジュールとつなぐ（[-hve.md](DetailedDesign-hve.md) §7。2026-11-17 実装済み）
 

@@ -39,9 +39,14 @@
 | `azimuth_span_rad` | float32 | 方向の範囲の幅（0 < 幅 ≤ 2π） |
 | `max_distance_m` | float32 | 探す最大の距離。**0 なら既定値 `max_distance_default_m`**（5.0 m。[Spec.md](../spec/Spec.md) §1.2「撮り方」の「盤まで 5 m 以内」）。既定値より大きい値は既定値に切り詰める |
 | `time_limit_s` | float32 | 制限時間（[Spec.md](../spec/Spec.md) §1.1）。0 より大きいこと |
+| `top_height_m` | float32 | **版 6。**天面の高さ（床から）。**0 なら設定 `top_height_default_m`** |
+| `lug_front_inset_m` | float32 | **版 6。**金具の中心から前面・背面まで。**0 なら設定 `lug_front_inset_m`** |
+| `lug_side_inset_m` | float32 | **版 6。**金具の中心から側面まで。**0 なら設定 `lug_side_inset_m`** |
+
+**版 6 の 3 つ**（2026-12-31。`WP-LOC-09`）: その依頼にだけ効き、次の依頼には残らない。`top_height_m` は、返す高さだけでなく**検出した金具を床の座標に戻す計算にも使う**（撮影の記録の `top_height_default_m` にも、使った値を書く）。0 は「省いた」の意味なので、寸法 0 は渡せない（1 mm などを渡す）。背中合わせとみなす列の間隔（`back_to_back_gap_max_m`）は設定のままなので、`lug_front_inset_m` が約 0.15 m を超える背中合わせの盤では、設定も広げる。
 
 **拒否する依頼**（アクションの goal を REJECT する。結果も後片付けの完了も出さない。何も動かしていないため）:
-幅が範囲の外・`max_distance_m` が負・`time_limit_s` が 0 以下・**別の依頼が実行中か後片付け中**。
+幅が範囲の外・`max_distance_m` が負・`time_limit_s` が 0 以下・**版 6 の 3 つのどれかが負・有限でない・上限（`top_height_m` 2.9 m、縁の寸法 0.5 m）を超える**・**別の依頼が実行中か後片付け中**。
 拒否した理由は `LocatorStatus` の `last_reject_reason` に出す（§4）。
 
 ### 2.2 結果（result）
@@ -65,7 +70,7 @@
 | フィールド | 型 | 意味 |
 | --- | --- | --- |
 | `x_m`・`y_m` | float64 | 天面の中心（§1 の座標） |
-| `top_height_m` | float32 | 天面の高さ。**今は常に既定値 `top_height_default_m`**（2.35 m） |
+| `top_height_m` | float32 | 天面の高さ。**依頼の `top_height_m`。0 なら既定値 `top_height_default_m`**（2.35 m） |
 | `height_measured` | bool | 高さを測ったか。**今は常に false**（カメラ 1 台では測れない。[Spec.md](../spec/Spec.md) §1.1） |
 | `yaw_rad` | float64 | **基準の辺の向き。**基準の辺＝機体側に最も向いている辺。中心からその辺へ向かう向き（基準の辺の外向きの法線） |
 | `width_m` | float32 | 基準の辺の長さ |
@@ -133,10 +138,10 @@
 | フィールド | 型 | 意味 |
 | --- | --- | --- |
 | `header` | std_msgs/Header | 出した時刻 |
-| `interface_version` | string | この口の版。**`"5"`**（2026-12-13。`LugPoint` の最後にリング面の向き 3 欄を足した。版 4 は 2026-12-02 で、結果に `lugs` を足した。版 3 は 2026-11-18 で `PanelTop.depth_measured` を足した。版 2 は 2026-11-16 で、理由 2 つと `cleanup_limit_s` を足した）。依頼する側は自分が知っている版と照合する |
+| `interface_version` | string | この口の版。**`"6"`**（2026-12-31。依頼に天面の高さと縁の寸法 2 つを足した。版 5 は 2026-12-13 で、`LugPoint` の最後にリング面の向き 3 欄を足した。版 4 は 2026-12-02 で、結果に `lugs` を足した。版 3 は 2026-11-18 で `PanelTop.depth_measured` を足した。版 2 は 2026-11-16 で、理由 2 つと `cleanup_limit_s` を足した）。依頼する側は自分が知っている版と照合する |
 | `phase` | string | `IDLE`（受けられる）／ `RUNNING`（依頼を実行中）／ `CLEANING`（結果を返し、後片付け中） |
 | `goal_id` | unique_identifier_msgs/UUID | 実行中・後片付け中の依頼。`IDLE` のときは全 0 |
-| `last_reject_reason` | string | 最後に拒否した依頼の理由（`busy`／`bad_range`／`bad_distance`／`bad_time_limit`）。無ければ空 |
+| `last_reject_reason` | string | 最後に拒否した依頼の理由（`busy`／`bad_range`／`bad_distance`／`bad_time_limit`／`bad_dimensions`（版 6））。無ければ空 |
 
 - `status_period_ms`（暫定 200 ms）ごと＋`phase` が変わったとき。QoS: reliable・transient_local・depth 1。
 - **周期は依頼の処理中も保つ**（2026-12-03。fk の sim で、PC が重いときに 2.1 s 空いた。`WP-LOC-06`）。周期の分は**専用のスレッド**が出す（executor・ノードの `_lock` を待たない。中身は `phase` 等が変わるたびに更新する控え）。**検出は子プロセス**で行い（モデルは子が起動時に 1 回読む）、ノードの Python と GIL を分ける（混んだ PC では、GIL を持ったまま CPU から外されたスレッドが、ほかのスレッドを全部止めるため。調べた値: 何もしていない PC で、実物の検出 0.3 s の間も 200 ms の周期は 0.200 s のまま）。
