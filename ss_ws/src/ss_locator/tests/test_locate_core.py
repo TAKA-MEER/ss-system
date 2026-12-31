@@ -238,6 +238,22 @@ def test_core_reject_busy():
     assert rig.accept(goal()) == "busy"
 
 
+@pytest.mark.parametrize(
+    "name, limit",
+    [("top_height_m", 2.9), ("lug_front_inset_m", 0.5), ("lug_side_inset_m", 0.5)],
+)
+def test_core_accept_bad_dimensions(name, limit):
+    for bad in (-0.01, limit + 0.01, math.nan, math.inf):
+        rig = Rig()
+        rig.prime()
+        assert rig.accept(goal(**{name: bad})) == "bad_dimensions"
+        assert rig.core.state == LocateCore.IDLE
+    for good in (0.0, float(np.float32(limit))):
+        rig = Rig()
+        rig.prime()
+        assert rig.accept(goal(**{name: good})) is None
+
+
 def test_core_accept_distance_clip():
     rig = Rig()
     rig.prime()
@@ -858,13 +874,13 @@ class Drive:
     """出来事を 1 つずつ手で渡して `LocateCore` の命令を見る（偽のカメラを使わない）。"""
 
     def __init__(self, origin_height=1.9, origin_yaw=0.0, lift_speed=10.0,
-                 scanning=True, **params):
+                 scanning=True, goal_values=None, **params):
         self.params = make_params(**params)
         self.core = LocateCore(self.params)
         self.commands = []
         self.step(LiftState(origin_height, False, "none", lift_speed, lift_speed), 0.0)
         self.step(CameraState(origin_yaw, 0.1), 0.0)
-        assert self.core.accept(goal(), 0.0) is None
+        assert self.core.accept(goal(**(goal_values or {})), 0.0) is None
         self.step(Tick(), 0.0)  # 昇降機へ
         if not scanning:
             assert self.core.stage == LocateCore.RAISING
@@ -1121,6 +1137,47 @@ def test_insets_in_core():
     mock = panel_with(lug_front_inset_m=0.05, lug_side_inset_m=0.08)
     assert mock["width_m"] == pytest.approx(0.76)
     assert mock["depth_m"] == pytest.approx(0.80)
+
+
+def test_core_goal_dimensions():
+    """依頼の寸法が設定より優先され、省いた分は設定のまま、次の依頼には残らない。"""
+    def finish(drive, start):
+        drive.camera(start, arrived=True)
+        pts = [(2.0, -0.3), (2.0, 0.3), (2.7, -0.3), (2.7, 0.3)]
+        obs = [{"view": 0, "p": np.array(p), "axis": 41.0, "s_axis": 3.0,
+                "s_pos": 0.003, "conf": 0.9, "dist": 3.0} for p in pts]
+        drive.step(FrameDone(0.0, obs, True), start + 0.5)
+        drive.step(Cancel(), start + 1.0)
+        result = [c for c in drive.commands if isinstance(c, SendResult)][-1]
+        assert len(result.panels) == 1
+        return result
+
+    drive = Drive(settle_s=0.0, goal_values={
+        "top_height_m": 0.78, "lug_front_inset_m": 0.05, "lug_side_inset_m": 0.08})
+    assert drive.core.top_height_m == pytest.approx(0.78)
+    result = finish(drive, 2.0)
+    assert result.panels[0]["width_m"] == pytest.approx(0.76)
+    assert result.panels[0]["depth_m"] == pytest.approx(0.80)
+    assert result.panels[0]["top_height_m"] == pytest.approx(0.78)
+    given_ring = result.lugs[0]["ring_height_m"]
+
+    # 同じ LocateCore で、寸法を省いた次の依頼
+    drive.step(LiftState(1.9, True, "none", 10.0, 10.0), 4.0)
+    drive.camera(4.1, arrived=True)
+    assert drive.core.state == LocateCore.IDLE
+    assert drive.core.accept(goal(), 5.0) is None
+    drive.step(Tick(), 5.0)
+    drive.step(LiftState(3.10, True, "none", 10.0, 10.0), 6.0)
+    result = finish(drive, 7.0)
+    assert result.panels[0]["width_m"] == pytest.approx(0.65)
+    assert result.panels[0]["depth_m"] == pytest.approx(0.97)
+    assert result.panels[0]["top_height_m"] == pytest.approx(2.35)
+    assert result.lugs[0]["ring_height_m"] - given_ring == pytest.approx(2.35 - 0.78)
+
+    # 1 つだけ渡す
+    part = finish(Drive(settle_s=0.0, goal_values={"lug_side_inset_m": 0.08}), 2.0)
+    assert part.panels[0]["width_m"] == pytest.approx(0.76)
+    assert part.panels[0]["depth_m"] == pytest.approx(0.97)
 
 
 # ---------------------------------------------------------------- 走査でピッチも段に振る（WP-SCAN-01）

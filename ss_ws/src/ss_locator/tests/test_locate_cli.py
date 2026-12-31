@@ -193,6 +193,28 @@ def test_cli_completes(rig):
     assert any("動かさないでください" in l for l in lines)
 
 
+def test_cli_goal_dimensions(rig, tmp_path):
+    record = tmp_path / "r.json"
+    seen = []
+    accept = rig.node._core.accept
+
+    def spy(goal, now):
+        seen.append(goal)
+        return accept(goal, now)
+
+    rig.node._core.accept = spy
+    code, lines = run(["--yes", "--top-height-m", "2.3", "--lug-front-inset-m", "0.14",
+                       "--lug-side-inset-m", "0.04", "--json", str(record)])
+    assert code == 0
+    assert seen[0].top_height_m == pytest.approx(2.3)
+    assert seen[0].lug_front_inset_m == pytest.approx(0.14)
+    assert seen[0].lug_side_inset_m == pytest.approx(0.04)
+    assert any(l.startswith("寸法: ") and "2.3 m" in l for l in lines)
+    data = json.loads(record.read_text(encoding="utf-8"))
+    assert data["goal"]["lug_side_inset_m"] == pytest.approx(0.04)
+    assert data["result"]["panels"][0]["top_height_m"] == pytest.approx(2.3)
+
+
 def test_cli_confirm_no_sends_nothing(rig):
     prompts = []
 
@@ -331,7 +353,7 @@ def test_cli_busy():
 def test_cli_status_only(rig):
     code, lines = run(["--status"])
     assert code == 0
-    assert any("IDLE" in l and "interface_version=5" in l for l in lines)
+    assert any("IDLE" in l and "interface_version=6" in l for l in lines)
     time.sleep(0.3)
     assert rig.idle()
     assert not any("受け付けました" in l for l in lines)

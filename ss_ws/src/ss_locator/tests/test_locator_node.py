@@ -1,4 +1,5 @@
 """ノードの配線の試験。ノードを同じプロセスで起動し、rclpy のクライアントから依頼する。"""
+import json
 import math
 import threading
 import time
@@ -166,6 +167,8 @@ class Rig:
         goal.azimuth_span_rad = float(overrides.get("azimuth_span_rad", 2.0 * math.pi))
         goal.max_distance_m = float(overrides.get("max_distance_m", 0.0))
         goal.time_limit_s = float(overrides.get("time_limit_s", 30.0))
+        for name in ("top_height_m", "lug_front_inset_m", "lug_side_inset_m"):
+            setattr(goal, name, float(overrides.get(name, 0.0)))
         return self.wait_future(self.client.send_goal_async(goal), 10.0)
 
     def get_result(self, goal_handle, timeout=30.0):
@@ -238,7 +241,7 @@ def test_node_interface_version():
     try:
         rig.wait_until(lambda: len(rig.statuses) >= 1, 3.0, "status が来ない")
         with rig.lock:
-            assert rig.statuses[-1][1].interface_version == "5"
+            assert rig.statuses[-1][1].interface_version == "6"
     finally:
         rig.close()
 
@@ -381,6 +384,65 @@ def test_node_inset_overrides():
         params = rig.node._core_parameters()
         assert params["lug_front_inset_m"] == pytest.approx(0.05)
         assert params["lug_side_inset_m"] == pytest.approx(0.08)
+    finally:
+        rig.close()
+
+
+def test_node_goal_dimensions(tmp_path, monkeypatch):
+    """依頼の寸法が、本番の経路で返す盤・金具を床へ戻す高さ・撮影の記録に効く。"""
+    heights = []
+    real_lift = locator_node.assemble.lift
+
+    def spy(keypoints, confidences, camera, view, top_height):
+        heights.append(top_height)
+        return real_lift(keypoints, confidences, camera, view, top_height)
+
+    monkeypatch.setattr(locator_node.assemble, "lift", spy)
+    rig = Rig(parameter_overrides=parameters(shot_log_dir=str(tmp_path)))
+
+    def ask(**dimensions):
+        heights.clear()
+        count = len(rig.cleanups)
+        handle = rig.send_goal(**dimensions)
+        assert handle.accepted
+        result = rig.get_result(handle)
+        assert result.reason == "completed" and result.panels
+        rig.wait_until(lambda: len(rig.cleanups) > count, 10.0, "cleanup_done が来ない")
+        return result, {round(h, 4) for h in heights}
+
+    try:
+        base, used = ask(top_height_m=2.30)
+        assert used == {2.30}
+        given, used = ask(top_height_m=2.30, lug_front_inset_m=0.145, lug_side_inset_m=0.045)
+        assert used == {2.30}
+        assert len(given.panels) == len(base.panels)
+        assert any(p.depth_measured for p in base.panels)
+        # 偽のデータの盤は機体の真下にあり、どちらの辺が幅になるかは盤ごとに違う
+        for a, b in zip(base.panels, given.panels):
+            assert b.top_height_m == pytest.approx(2.30)
+            if a.depth_measured:
+                grown = sorted([b.width_m - a.width_m, b.depth_m - a.depth_m])
+                assert grown == pytest.approx([0.02, 0.04], abs=1e-4)
+        goal = rig.node._core._goal
+        assert goal.lug_front_inset_m == pytest.approx(0.145)
+        assert goal.lug_side_inset_m == pytest.approx(0.045)
+
+        # 省けば設定に戻る
+        plain, used = ask()
+        assert used == {2.35}
+        assert plain.panels[0].top_height_m == pytest.approx(2.35)
+
+        records = [json.loads(line) for line in
+                   (tmp_path / "shots.jsonl").read_text(encoding="utf-8").splitlines()]
+        def recorded(record):
+            return {**record, **record.get("fit_parameters", {})}["top_height_default_m"]
+
+        assert recorded(records[0]) == pytest.approx(2.30)
+        assert recorded(records[-1]) == pytest.approx(2.35)
+
+        assert not rig.send_goal(lug_side_inset_m=-0.1).accepted
+        rig.wait_until(lambda: rig.statuses[-1][1].last_reject_reason == "bad_dimensions",
+                       5.0, "拒否の理由が出ない")
     finally:
         rig.close()
 
@@ -544,7 +606,7 @@ def test_node_status_period():
         with rig.lock:
             samples = list(rig.statuses)
 
-        assert all(message.interface_version == "5" for _, message in samples)
+        assert all(message.interface_version == "6" for _, message in samples)
         assert samples[-1][1].phase == "IDLE"
 
         times = [stamp for stamp, _ in samples]

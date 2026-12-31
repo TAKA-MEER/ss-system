@@ -16,15 +16,22 @@ from . import assemble, panels, scan_plan
 
 TAU = 2.0 * math.pi
 
+# 依頼で渡せる寸法の上限（版 6）。天面は必要な光学中心の高さ（2.95 m）より下
+TOP_HEIGHT_MAX_M = 2.9
+LUG_INSET_MAX_M = 0.5
+
 
 @dataclass(frozen=True)
 class GoalRequest:
-    """依頼 4 つの値。受け付けの判定は `LocateCore.accept` が行う。"""
+    """依頼の値。受け付けの判定は `LocateCore.accept` が行う。寸法の 3 つは 0 なら設定を使う。"""
 
     azimuth_from_rad: float
     azimuth_span_rad: float
     max_distance_m: float
     time_limit_s: float
+    top_height_m: float = 0.0
+    lug_front_inset_m: float = 0.0
+    lug_side_inset_m: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -198,12 +205,22 @@ class LocateCore:
             float(self._get("scan_overlap_ratio", 0.1)),
         )
 
+    def _goal_or_setting(self, goal_name, setting_name, default):
+        """依頼で渡された寸法。省かれた（0）か依頼が無ければ設定。"""
+        value = 0.0 if self._goal is None else float(getattr(self._goal, goal_name))
+        return value if value > 0.0 else float(self._get(setting_name, default))
+
+    @property
+    def top_height_m(self):
+        """いまの依頼で使う天面の高さ。"""
+        return self._goal_or_setting("top_height_m", "top_height_default_m", 2.35)
+
     def _hfov_rad(self):
         return float(self._get("hfov_rad", 0.0))
 
     # --------------------------------------------------------------- 受け付け
     def accept(self, goal, now):
-        """依頼を受けたら `None`、拒否したら理由（`busy`・`bad_range`・`bad_distance`・`bad_time_limit`）。"""
+        """依頼を受けたら `None`、拒否したら理由（`busy`・`bad_range`・`bad_distance`・`bad_time_limit`・`bad_dimensions`）。"""
         if self.state != self.IDLE:
             return "busy"
 
@@ -220,6 +237,15 @@ class LocateCore:
         time_limit = float(goal.time_limit_s)
         if not math.isfinite(time_limit) or time_limit <= 0.0:
             return "bad_time_limit"
+
+        for value, limit in (
+            (goal.top_height_m, TOP_HEIGHT_MAX_M),
+            (goal.lug_front_inset_m, LUG_INSET_MAX_M),
+            (goal.lug_side_inset_m, LUG_INSET_MAX_M),
+        ):
+            # 依頼は float32 なので、上限ちょうどの値の丸めの分を許す
+            if not math.isfinite(value) or value < 0.0 or value > limit + 1e-6:
+                return "bad_dimensions"
 
         default_distance = float(self._get("max_distance_default_m", 5.0))
         if distance == 0.0:
@@ -472,7 +498,7 @@ class LocateCore:
             float(self._get("rect_width_max_m", 1.5)),
             float(self._get("rect_depth_max_m", 2.5)),
         )
-        top_height = float(self._get("top_height_default_m", 2.35))
+        top_height = self.top_height_m
         tops = panels.make_panel_tops(
             raw_panels, lugs, top_height,
             float(self._get("two_lug_spacing_min_m", 0.5)),
@@ -486,8 +512,8 @@ class LocateCore:
             float(self._get("merge_tol_m", 0.10)),
             float(self._get("back_to_back_angle_tol_deg", 10.0)),
             float(self._get("back_to_back_overlap_ratio", 0.5)),
-            float(self._get("lug_front_inset_m", 0.135)),
-            float(self._get("lug_side_inset_m", 0.025)),
+            self._goal_or_setting("lug_front_inset_m", "lug_front_inset_m", 0.135),
+            self._goal_or_setting("lug_side_inset_m", "lug_side_inset_m", 0.025),
         )
         found = panels.filter_panels(
             tops,
