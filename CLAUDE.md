@@ -131,5 +131,7 @@ fk-system から写した（元は th-system・hve-system で踏んだものの�
 - **Git Bash から `docker run -v` を打つときは `MSYS_NO_PATHCONV=1` を付け、`$PWD` ではなく `$(pwd -W)` を渡す**（パスが変換されて壊れる）。PowerShell なら `${PWD}` のままでよい。
 - Windows から Docker に bind mount した `ss_ws` では colcon が clock skew の警告を出し、型定義を戻した後も古い生成物を使うことがある。必要なら `ss_ws/build/ss_msgs` と `ss_ws/install/ss_msgs` を消して再ビルドする。
 - **Windows PowerShell 5.1 で動かす `.ps1` に日本語を書くなら UTF-8 の BOM 付きで保存する**（BOM なしだと cp932 として読み、`Unexpected token` の構文エラーになる。2026-12-10、`scripts/demo2.ps1`）。
+- **Windows で新しく足した `.sh` は git に実行権限なし（100644）で入る**（Ubuntu で「許可がありません」になる。2026-12-10、`scripts/demo2.sh`）。`git update-index --chmod=+x <file>` で直してコミットする。
+- **USB カメラは挿し直すと `/dev/video*` の番号が変わる**（C270 が video0 → video2 になり、demo2 の既定 `usb:0` で開けなかった。2026-12-10）。`ls -l /dev/v4l/by-id/` で今の番号を見て `--source usb:<N>` を渡す。
 - **展示デモ（demo_v2）の試験はホストでも回せる**: `PYTHONPATH=ss_ws/src/ss_locator .venv-demo2/Scripts/python.exe -m pytest ss_ws/src/ss_locator/tests/test_demo2_core.py ss_ws/src/ss_locator/tests/test_demo2_server.py`（venv は `scripts/demo2.ps1 -Setup` で作り、pytest は別に入れる）。
 - **コンテナ（`--network host`）の中からは `hve-lift.local`（mDNS）が引けない。ホストからは引ける**（2026-11-19）。`ss.sh start` には `--lift-host <IP>` を渡す。渡し忘れると依頼が昇降機を動かさずに `lift_refused` で返る（高さを一度も受け取れていない）。
