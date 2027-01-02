@@ -1,7 +1,8 @@
 # AGENTS.md
 
 作業を始める前に、必ずリポジトリ直下の [CLAUDE.md](CLAUDE.md) を全文読み、その指示に従うこと。
-このリポジトリの決まりごと（作業前の `git status` 確認、spec が正本であること、環境の癖など）はすべて CLAUDE.md に書いてある。
+このリポジトリの決まりごと（作業前の `git status` 確認、spec が正本であることなど）は CLAUDE.md に書いてある。
+**試験・ビルドをする前に [.claude/skills/ss-testing/SKILL.md](.claude/skills/ss-testing/SKILL.md) を読む**（コマンドと環境の癖）。
 CLAUDE.md は Claude 向けの名前だが、codex を含むすべての実装エージェントに適用する。
 
 実装エージェントとして呼ばれた場合は、[docs/plan/ImplementationPlan.md](docs/plan/ImplementationPlan.md) §2 も読むこと。
